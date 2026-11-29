@@ -6,8 +6,9 @@
 Rebuilds the Custom image the patch should give, independently of patch_darksoft.py. In a bank that stores
 instructions encrypted (key 0), expected encrypted: every halfword the compiler's listing says is an instruction
 of the patch (<code ranges .json> "code", from tools/code_ranges.py), changed or not, and the stock instructions
-the patch brings to life ("stock", from tools/custom_gaps.py). Expected plain: the other halfwords the patched
-Standard image changed. Every other halfword must be the original Custom image's, except the memory-test sum
+the pack's Custom file stores plain ("stock", from tools/custom_gaps.py). Expected plain: the other halfwords the
+patched Standard image changed, and the library table bytes the pack's Custom file stores encrypted
+("stock_plain"). Every other halfword must be the original Custom image's, except the memory-test sum
 byte. Whatever stock address the patch itself refers to is checked without the "stock" list. Then decrypts the
 patched Custom image with that classification and compares it with the patched Standard image.
 
@@ -98,22 +99,31 @@ def main(argv=None):
         stock[i:i + n // 2] = True
     if (stock & (changed | code)).any():
         sys.exit(f'{code_path}: "stock" lists halfwords the patch changes or lists as its own instructions')
+    plain_stock = np.zeros(len(os_), bool)
+    for a, n in json.load(open(code_path)).get('stock_plain', []):
+        i = (int(a, 16) - BASE) // 2
+        plain_stock[i:i + n // 2] = True
+    if (plain_stock & (changed | code | stock)).any():
+        sys.exit(f'{code_path}: "stock_plain" lists halfwords the patch changes or that are in its other lists')
+    plain_stock &= encrypted_bank
     enc_new = code & encrypted_bank
     enc_stock = stock & encrypted_bank
     expect[changed] = ps[changed]
     expect[enc_new] = ps[enc_new] ^ m[enc_new]
     expect[enc_stock] = os_[enc_stock] ^ m[enc_stock]
+    expect[plain_stock] = os_[plain_stock]
     bad = (pc != expect) & ~sumfix
     print(f'bank {bank}: stores instructions {"encrypted" if encrypted_bank else "plain"}; '
           f'{int(changed.sum())} halfwords changed by the patch; stored encrypted: {int(enc_new.sum())} instruction '
           f'halfwords of the patch ({int((enc_new & ~changed).sum())} of them equal to the stock bytes) and '
-          f'{int(enc_stock.sum())} stock ones it brings to life')
+          f'{int(enc_stock.sum())} stock ones the pack stores plain; stored plain: {int(plain_stock.sum())} '
+          'halfwords of a library byte table the pack stores encrypted')
     if bad.any():
         idx = np.where(bad)[0][:8]
         sys.exit('MISMATCH at ' + ', '.join(f'{BASE + 2 * i:08X} (has {pc[i]:04X}, expected {expect[i]:04X})'
                                              for i in idx))
     # decrypt: the original Custom image's encrypted halfwords, the patch's instructions and the listed stock ones
-    was_enc = (oc == (os_ ^ m)) & (oc != os_) & ~changed
+    was_enc = (oc == (os_ ^ m)) & (oc != os_) & ~changed & ~plain_stock
     dec = pc.copy()
     sel = was_enc | enc_new | enc_stock
     dec[sel] ^= m[sel]

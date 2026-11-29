@@ -29,6 +29,7 @@ import darksoft  # noqa: E402
 import darksoft_gfx  # noqa: E402
 import export_sets  # noqa: E402
 import patch_darksoft  # noqa: E402
+import standard_fix  # noqa: E402
 
 # patches/: next to tools/ in the repository, or inside the app bundle (PyInstaller unpacks data to sys._MEIPASS)
 ROOT = getattr(sys, '_MEIPASS', os.path.dirname(TOOLS))
@@ -48,6 +49,9 @@ BANKS = [
     (1, 'bank1-warzard', 'both', 'bank1-warzard-code', None),
 ]
 GAMES_NOTE = 'SFIII NG, 3rd Strike, Makoto Fix, 4rd Strike, JoJo HFTF, JoJo Venture, Warzard'
+# 2nd Impact (bank 2) is not made wide (it has a wide option of its own), but the pack's Standard SH2 file of it
+# still holds some of its instructions encrypted: tools/standard_fix.py decodes them.
+STANDARD_FIX = 'bank2-sfiii-2nd-impact-standard-fix'
 FORMATS = ('darksoft', 'mame', 'mister')
 WORK = '.cps3ws-work'
 GB = 1024 ** 3
@@ -246,7 +250,10 @@ def _make(pack_src, out, formats, roms, log, step, patches):
         raise Failed(f'{pack_src} does not exist.')
     if not os.path.isfile(os.path.join(patches, 'bank5-sfiii-3rd-strike.json')):
         raise Failed(f'No prebuilt patches in {patches}.')
-    steps = (['Unpacking the Darksoft pack'] + [f'Patching bank {b}' for b, *_ in BANKS] + ['Checking Custom SH2 files'] +
+    fix = os.path.join(patches, STANDARD_FIX + '.json')
+    steps = (['Unpacking the Darksoft pack'] + [f'Patching bank {b}' for b, *_ in BANKS] +
+             (['Correcting 2nd Impact (bank 2, Standard SH2)'] if os.path.isfile(fix) else []) +
+             ['Checking Custom SH2 files'] +
              (['Writing the Darksoft pack zip'] if 'darksoft' in formats else []) +
              (['Writing MAME / MiSTer files'] if export else []) + ['Moving the files into place'])
     n = [0]
@@ -314,6 +321,10 @@ def _make(pack_src, out, formats, roms, log, step, patches):
             argv += (['--in-place'] if i else []) + (['--kind', kind] if kind != 'both' else [])
             argv += ['--custom-map', os.path.join(patches, cmap + '.json')] if cmap else []
             call(patch_darksoft.main, argv, log, f'Bank {bank}')
+
+        if os.path.isfile(fix):
+            next_step()
+            call(standard_fix.main, ['apply', pack, fix, patched], log, 'Bank 2')
 
         next_step()
         for bank, _, kind, code, cmap in BANKS:

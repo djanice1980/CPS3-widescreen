@@ -30,6 +30,7 @@ from collections import defaultdict
 
 BASE = 0x06000000
 RTS, RTE = 0x000B, 0x002B
+SWEEP_MIN = 8                 # a swept stretch shorter than this must refer to something to count as code
 PAGE = 0x1000
 
 
@@ -84,8 +85,10 @@ class Bad(Exception):
 
 
 class Flow:
-    def __init__(self, data, base=BASE, regions=None):
+    def __init__(self, data, base=BASE, regions=None, mask=None):
         self.data, self.base = data, base
+        self.mask = mask              # None: a plain program. Else one 16-bit mask per halfword: the image is in
+        #                               the stored form of a key-0 security cart (instructions XORed, data plain)
         self.end = base + len(data)
         self.regions = regions        # [(lo, hi)] where code may be; None: anywhere from base + 0x400
         self.code = set()             # instruction addresses
@@ -111,6 +114,11 @@ class Flow:
     def l(self, a):
         return struct.unpack_from('>I', self.data, a - self.base)[0]
 
+    def op(self, a):
+        """The halfword at a as the CPU fetches it for execution."""
+        v = struct.unpack_from('>H', self.data, a - self.base)[0]
+        return v if self.mask is None else v ^ self.mask[(a - self.base) >> 1]
+
     def in_code(self, v):
         if v & 1:
             return False
@@ -124,6 +132,7 @@ class Flow:
         code, lits, bsr, movl, mova, comp = set(), {}, [], [], [], []
         todo = [seed]
         clash = []
+        self.joined = False           # did the path run into code that was known before?
 
         def take(a, slot=False):
             if not self.in_code(a):
@@ -134,7 +143,7 @@ class Flow:
                 if not dry:
                     raise Bad(f'{a:08X} is PC-relative data')
                 clash.append((a, 'code-on-data'))
-            op = self.h(a)
+            op = self.op(a)
             if not VALID[op]:
                 raise Bad(f'{a:08X}: {op:04X} is not an SH-2 instruction')
             if slot and is_branch(op):
@@ -154,6 +163,8 @@ class Flow:
 
         while todo:
             a = todo.pop()
+            if a in self.code:
+                self.joined = True
             while a not in code and a not in self.code:
                 op = take(a)
                 t = op >> 12
@@ -183,6 +194,8 @@ class Flow:
                     a += 4
                 else:
                     a += 2
+                if a in self.code:
+                    self.joined = True
         for x in lits:
             if x in code:
                 raise Bad(f'literal at {x:08X} (read by {lits[x]:08X}) is an instruction of this path')
@@ -226,11 +239,11 @@ class Flow:
         """The number of cases, from the bounds check before a switch: mov #n,rx / cmp/hs rx,r0 / bt (or bf)."""
         for k in range(2, 14):
             a = site - 2 * k
-            op = self.h(a)
+            op = self.op(a)
             if op & 0xF00F == 0x3002 and a in self.code:        # cmp/hs rm,rn
                 m = (op >> 4) & 0xF
                 for q in range(1, 4):
-                    o2 = self.h(a - 2 * q)
+                    o2 = self.op(a - 2 * q)
                     if o2 >> 12 == 0xE and (o2 >> 8) & 0xF == m:
                         return o2 & 0xFF if o2 & 0x80 == 0 else None
                     if o2 >> 12 == 0x9 and (o2 >> 8) & 0xF == m:   # mov.w @(disp,PC),rm
@@ -246,12 +259,12 @@ class Flow:
             mova table,r0 / mov.w @(r0,rm),rt / add rt,r0 / jmp @r0      offsets from the table
         The number of entries comes from the bounds check before it; without one the table ends where the first
         case label after it starts, or at the first halfword that is known code. Returns (table, [labels])."""
-        op = self.h(site)
+        op = self.op(site)
         n = (op >> 8) & 0xF
         table = base = None
         size = 2
         if op & 0xF0FF == 0x0023:
-            prev = self.h(site - 2)
+            prev = self.op(site - 2)
             if prev & 0xF00F not in (0x000D, 0x000E) or (prev >> 8) & 0xF != n:
                 return None
             size = 2 if prev & 0xF == 0xD else 4
@@ -262,7 +275,7 @@ class Flow:
                     break
             base = site + 4
         elif op & 0xF0FF == 0x402B:
-            p1, p2 = self.h(site - 2), self.h(site - 4)
+            p1, p2 = self.op(site - 2), self.op(site - 4)
             if p1 & 0xF00F != 0x300C or (p1 >> 8) & 0xF != n or p2 & 0xF00F != 0x000D:
                 return None
             t = (p1 >> 4) & 0xF                     # add rt,rn
@@ -275,7 +288,7 @@ class Flow:
             elif (p2 >> 8) & 0xF == n and (p2 >> 4) & 0xF == t:   # mov.l #table,rt / mov.w @(r0,rt),rn / add rt,rn
                 for k in range(3, 10):
                     a = site - 2 * k
-                    o = self.h(a)
+                    o = self.op(a)
                     if o >> 12 == 0xD and (o >> 8) & 0xF == t and a in self.code:
                         table = self.l((a & ~3) + 4 + 4 * (o & 0xFF))
                         break
@@ -301,9 +314,30 @@ class Flow:
             a += size
         return (table, labels, size) if labels else None
 
+    def address_table(self, a):
+        """Two 4-aligned words in a row at a that are addresses (in this image or in work RAM): a table of
+        pointers. A word that points at such a table (a table of tables) is not a reference to code, though the
+        addresses can read as instructions (0614AC34: mov.b r1,@(r0,r6) / bra)."""
+        if a & 3 or a + 8 > self.end:
+            return False
+        return all(self.base <= v < self.end or 0x02000000 <= v < 0x02080000
+                   for v in (self.l(a), self.l(a + 4)))
+
+    def follows_code(self, a, pads=8):
+        """Is the halfword before a known code or its data, a few halfwords of padding between them allowed?"""
+        a -= 2
+        while pads and a >= self.base + 0x400 and not (a in self.code or a in self.lit or a in self.table_hw) \
+                and self.h(a) in (0xFFFF, 0x0009, 0x0000):
+            a -= 2
+            pads -= 1
+        return a in self.code or a in self.lit or a in self.table_hw
+
     def add(self, seed, why, parent=None):
         """Explore seed and take its code if the path is clean. Returns the seeds that follow from it."""
         if seed in self.code or seed in self.rejected or seed in self.banned:
+            return []
+        if (why.startswith('pointer') or why == 'sweep') and self.address_table(seed):
+            self.rejected[seed] = (why, f'{seed:08X} is a table of addresses')
             return []
         try:
             code, lits, bsr, movl, mova, comp = self.explore(seed)
@@ -311,6 +345,16 @@ class Flow:
             self.rejected[seed] = (why, str(e))
             if 'of this path' not in str(e) and ('is PC-relative data' in str(e) or 'is an instruction' in str(e)):
                 self.conflict(seed, why, str(e))
+            return []
+        if why == 'sweep' and self.mask is None and len(code) < SWEEP_MIN and not (
+                lits or bsr or mova or self.joined or self.follows_code(seed)):
+            # a few halfwords that happen to decode, end in something like rts, touch nothing and do not follow
+            # code: a table of small numbers reads like that (Red Earth 0611C8C0: 0004 0002 000B 000C, which the
+            # game reads as data). What follows code is kept: a dead end of a routine (a second return nothing
+            # branches to), and the library's shift ladders (shll2 / shll2 / rts, entered through a byte table),
+            # which follow each other behind the routine that uses them. With the cipher (mask) data decodes to
+            # garbage and this cannot happen.
+            self.rejected[seed] = (why, f'{seed:08X}: {len(code)} halfwords that follow no code and refer to nothing')
             return []
         for a in code:
             self.owner[a] = seed
@@ -333,16 +377,31 @@ class Flow:
             self.data_start.add(t)
         for a in comp:
             self.computed.add(a)
-            sw = self.switch_table(a)
-            if sw:
-                table, labels, size = sw
-                hw = set(range(table, table + size * len(labels), 2))
-                if hw & self.code:
-                    continue
-                self.tables[table] = (a, len(labels))
-                self.table_hw |= hw
-                out += [(t, f'switch at {a:08X}') for t in labels]
+            out += self.switch_seeds(a)
         return [(t, w, seed) for t, w in out]
+
+    def switch_seeds(self, site):
+        """The case labels of the switch at a braf / jmp site, as seeds; takes its table as data."""
+        sw = self.switch_table(site)
+        if not sw:
+            return []
+        table, labels, size = sw
+        hw = set(range(table, table + size * len(labels), 2))
+        if hw & self.code:
+            return []
+        self.tables[table] = (site, len(labels))
+        self.table_hw |= hw
+        return [(t, f'switch at {site:08X}') for t in labels]
+
+    def retry_switches(self):
+        """A switch is looked at when the path holding its braf / jmp is taken. If that path started in the middle
+        (a branch target or a pointer after the mova, or after the bounds check), the instructions before it were
+        not known yet and the table was not found. Look again now."""
+        done = {site for site, _ in self.tables.values()}
+        out = []
+        for site in sorted(self.computed - done):
+            out += self.switch_seeds(site)
+        return out
 
     def run_seeds(self, seeds):
         todo = [(sd, why, None) for sd, why in seeds]
@@ -369,6 +428,7 @@ class Flow:
         while True:
             n = len(self.code)
             self.run_seeds(self.pointer_seeds())
+            self.run_seeds(self.retry_switches())
             if len(self.code) == n:
                 break
 
@@ -400,6 +460,7 @@ class Flow:
                 self.run_seeds([(a, 'sweep')])
                 if len(self.code) > n and a in self.code:
                     taken += 1
+                    self.run_seeds(self.retry_switches())
                 a += 2
         return taken
 
@@ -437,7 +498,7 @@ def code_regions(flow, page=PAGE, dense=0.5, join=1024):
     return out
 
 
-def extend_regions(data, base, regions, log, slack=32, reach=0x10000):
+def extend_regions(data, base, regions, log, slack=32, reach=0x10000, mask=None):
     """Code the references do not reach can continue past a region's end (a run of routines nothing visible
     calls): from each region's end, explore the next halfwords as code, as the sweep does, and move the end
     over every stretch that explores cleanly, until `slack` bytes in a row do not."""
@@ -445,7 +506,7 @@ def extend_regions(data, base, regions, log, slack=32, reach=0x10000):
     for k, (lo, hi) in enumerate(regions):
         limit = min(regions[k + 1][0] if k + 1 < len(regions) else base + len(data), hi + reach)
         while True:
-            f = Flow(data, base, [r for r in regions if r != (lo, hi) and r[0] != lo] + [(lo, limit)])
+            f = Flow(data, base, [r for r in regions if r != (lo, hi) and r[0] != lo] + [(lo, limit)], mask)
             a, end, miss = hi, hi, 0
             while a < limit and miss < slack:
                 if a in f.code or a in f.lit or a in f.table_hw:
@@ -475,13 +536,39 @@ def extend_regions(data, base, regions, log, slack=32, reach=0x10000):
     return out
 
 
-def run_flow(data, base, regions, log, name, sweep=False):
+def bridge_gaps(data, base, regions, log, mask=None, dense=0.5):
+    """A run of routines nothing visible refers to can be longer than a page and start behind a literal pool: the
+    code area then falls into two regions with those routines in the gap, where the sweep never looks (JoJo HFTF
+    990927: 33 routines in 0602501A-06026B76). Each gap between two regions is explored as the sweep would; if
+    at least `dense` of it comes out as code and the data that code reads, the two regions are joined. A gap
+    that holds data gives only a few short false paths and stays a gap."""
+    out = [regions[0]]
+    for lo2, hi2 in regions[1:]:
+        lo1, hi1 = out[-1]
+        f = Flow(data, base, list(regions) + [(hi1, lo2)], mask)
+        a = hi1
+        while a < lo2:
+            if not (a in f.code or a in f.lit or a in f.table_hw):
+                f.rejected.pop(a, None)
+                f.run_seeds([(a, 'sweep')])
+            a += 2
+        known = sum(1 for x in range(hi1, lo2, 2) if x in f.code or x in f.lit or x in f.table_hw)
+        if known >= dense * (lo2 - hi1) / 2:
+            log(f'gap {hi1:08X}-{lo2:08X} is code ({known} of {(lo2 - hi1) // 2} halfwords explore as code and its '
+                'data): regions joined')
+            out[-1] = (lo1, hi2)
+        else:
+            out.append((lo2, hi2))
+    return out
+
+
+def run_flow(data, base, regions, log, name, sweep=False, mask=None):
     """The flow analysis (and the sweep), run again without each seed that turned out to sit on a literal. A seed
     stays dropped only if accepted code then really reads its first or second halfword as a literal; otherwise
     it is put back and never dropped again."""
     banned, protected = set(), set()
     for _ in range(60):
-        f = Flow(data, base, regions)
+        f = Flow(data, base, regions, mask)
         f.banned = set(banned)
         f.run()
         f.flow_code = set(f.code)
@@ -503,13 +590,20 @@ def run_flow(data, base, regions, log, name, sweep=False):
     return f
 
 
-def analyze(data, base=BASE, log=print):
-    first = run_flow(data, base, None, log, 'first pass')
+def analyze(data, base=BASE, log=print, mask=None):
+    """mask: None for a plain program. For an image in the stored form of a key-0 security cart (an official 2nd
+    Impact dump, a Darksoft Custom SH2 file), the 16-bit mask of every halfword (cps3crypt.mask_table): a halfword
+    is then XORed with its mask when it is followed as an instruction and read as it is when it is data, which is
+    what that cart's CPU does. Nothing but the image itself says which halfwords are instructions."""
+    if mask is not None:
+        mask = [int(x) for x in mask]
+    first = run_flow(data, base, None, log, 'first pass', mask=mask)
     regions = code_regions(first)
     log(f'first pass: {len(first.code)} instructions; code regions: '
         + ', '.join(f'{lo:08X}-{hi:08X}' for lo, hi in regions))
-    regions = extend_regions(data, base, regions, log)
-    f = run_flow(data, base, regions, log, 'second pass', sweep=True)
+    regions = extend_regions(data, base, regions, log, mask=mask)
+    regions = bridge_gaps(data, base, regions, log, mask=mask)
+    f = run_flow(data, base, regions, log, 'second pass', sweep=True, mask=mask)
     log(f'second pass: {len(f.flow_code)} instructions, {len(f.lit)} literal halfwords, {len(f.tables)} switch '
         f'tables ({len(f.table_hw)} halfwords), {len(f.rejected)} seeds dropped, {len(f.conflicts)} conflicts left')
     log(f'sweep: {f.swept} entries, {len(f.code) - len(f.flow_code)} more instructions')

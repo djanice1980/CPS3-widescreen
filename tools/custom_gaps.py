@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Stock instructions a widescreen patch brings to life that Darksoft's Custom SH2 file stores plain.
+"""Where Darksoft's Custom SH2 file of a game stores a stock halfword in the wrong form.
 
     custom_gaps.py <pack dir> <bank> <patch .json> <code ranges .json>
 
@@ -15,14 +15,24 @@ patch: a stock halfword (one the patch neither changes nor lists as its own inst
   - the PATCHED program reaches as an instruction, and
   - the STOCK program does not, and
   - the pack's Custom file stores plain (equal to the Standard file's, where the mask is not 0).
-The list goes into both files of the patch, as addresses and lengths only:
-  <patch .json>         "stock_code": [[address hex, bytes], ...]   tools/patch_darksoft.py encrypts these
-  <code ranges .json>   "stock": [[address hex, bytes], ...]        tools/check_custom.py expects them encrypted
-tools/make_pack.sh --build runs this for every bank after it has refreshed patches/.
+Instructions that the STOCK program's flow reaches too and Darksoft stores plain are gaps of his table that are
+in the unpatched Custom file as well (New Generation: 38 halfwords, among them the delay slot of a return, two
+"return 0" stubs and cases of a switch). They are listed and encrypted with the others. Why this is trusted: the
+flow analysis was measured on 2nd Impact, the one game whose official image holds Capcom's own split (it is
+stored for key 0). Reading that image the way its cart does, and analyzing the decoded program the way this
+does, give the same instructions, none wrong and none missed (tools/cps3table.py; README).
 
-Instructions that the stock program reaches too and Darksoft stores plain are Darksoft's own gaps: they are in
-the unpatched Custom file as well, the patch does not change them, and this only prints them. (Some of what the
-flow analysis reports there is data: a table of pointers can read as instructions.)
+The other direction, data that Darksoft's file stores ENCRYPTED: the byte table in front of the C library's
+64-bit shift routine. The routine reads it with mov.b, and a security cart reads data as it is stored, so the
+table must be plain. Capcom's own 2nd Impact image stores its copy of the table plain to the last byte
+(.. 40 3E 3C 3A 48 56 62 6C before the routine at 060ED610 and 060FAF38); Darksoft's files encrypt the last
+bytes of it (3rd Strike 0612D8EC, Warzard 0612804C). Found by the bytes themselves (LIBRARY_TABLES).
+
+The lists go into both files of the patch, as addresses and lengths only:
+  <patch .json>         "stock_code": [[address hex, bytes], ...]   tools/patch_darksoft.py encrypts these
+                        "stock_data": [[address hex, bytes], ...]   and stores these plain
+  <code ranges .json>   "stock": ...  "stock_plain": ...            tools/check_custom.py expects them so
+tools/make_pack.sh --build runs this for every bank after it has refreshed patches/.
 
 A bank whose Custom file is not stored encrypted (4rd Strike's is the Standard program) gets empty lists.
 """
@@ -38,6 +48,16 @@ from cps3crypt import mask_table  # noqa: E402
 from darksoft import read_program_bank  # noqa: E402
 
 BASE = 0x06000000
+# (bytes of the table's end, bytes of the routine that follows, how many of the table's bytes to list): the two
+# versions of the library routine the six games carry
+LIBRARY_TABLES = [(bytes.fromhex('000c223648586672'), bytes.fromhex('2f264111'), 8),
+                  (bytes.fromhex('403e3c3a4856626c'), bytes.fromhex('2f264111'), 4)]
+
+
+def encrypted(std, cus):
+    """Does the Custom image store anything XORed with the key-0 mask?"""
+    s16, c16 = np.frombuffer(std, dtype='>u2'), np.frombuffer(cus, dtype='>u2')
+    return bool(((c16 == (s16 ^ mask_table(BASE, len(std)))) & (c16 != s16)).any())
 
 
 def spans(addrs):
@@ -70,9 +90,33 @@ def rewrite(path, key, value):
     open(path, 'w').write(json.dumps(doc, indent=indent))
 
 
+def library_tables(std, cus, log=print):
+    """[[address, bytes]]: the halfwords of the shift routine's byte table that the Custom file stores
+    encrypted."""
+    s16 = np.frombuffer(std, dtype='>u2')
+    c16 = np.frombuffer(cus, dtype='>u2')
+    m = mask_table(BASE, len(std))
+    out = set()
+    for tail, routine, count in LIBRARY_TABLES:
+        p = std.find(tail + routine)
+        while p >= 0:
+            first = p + len(tail) - count
+            if first % 2 == 0:
+                for a in range(first, p + len(tail), 2):
+                    i = a // 2
+                    if m[i] != 0 and c16[i] == s16[i] ^ m[i]:
+                        out.add(BASE + a)
+            p = std.find(tail + routine, p + 1)
+    out = spans(out)
+    log(f'library byte tables stored encrypted in the Custom file: {sum(n for _, n in out) // 2} halfwords'
+        + ''.join(f'\n  {a:08X}+{n // 2}' for a, n in out))
+    return out
+
+
 def find(std, cus, patch, log=print):
-    """(the patch's list, Darksoft's own gaps), each [[address, bytes]]. std, cus: the bank's stock Standard
-    and Custom images (16 MB, big-endian bytes)."""
+    """(what only the patched program reaches, what the stock program reaches too), each [[address, bytes]]:
+    stock instructions the Custom file stores plain. std, cus: the bank's stock Standard and Custom images
+    (16 MB, big-endian bytes)."""
     s16 = np.frombuffer(std, dtype='>u2')
     c16 = np.frombuffer(cus, dtype='>u2')
     m = mask_table(BASE, len(std))
@@ -100,8 +144,8 @@ def find(std, cus, patch, log=print):
         f'{sum(n for _, n in mine) // 2} halfwords in {len(mine)} runs')
     for a, n in mine:
         log(f'  {a:08X}+{n // 2}  reached from {chain(after, a)}')
-    log(f'left as they are (the stock program reaches them too; Darksoft\'s own, or data that reads as code): '
-        f'{sum(n for _, n in theirs) // 2} halfwords in {len(theirs)} runs')
+    log(f'stock instructions the stock program reaches too, stored plain in the Custom file (gaps of its '
+        f'table): {sum(n for _, n in theirs) // 2} halfwords in {len(theirs)} runs')
     for a, n in theirs:
         log(f'  {a:08X}+{n // 2}  reached from {chain(before, a)}')
     return mine, theirs
@@ -113,11 +157,17 @@ def main(argv=None):
     root = os.path.join(pack, 'SIMM 1-2')
     patch = json.load(open(patch_path))
     print(f'bank {bank} ({os.path.basename(patch_path)}):')
-    mine, _ = find(read_program_bank(root, bank, 'Standard'), read_program_bank(root, bank, 'Custom'), patch,
-                   log=lambda line: print('  ' + line))
-    out = [[f'{a:08X}', n] for a, n in mine]
+    std, cus = read_program_bank(root, bank, 'Standard'), read_program_bank(root, bank, 'Custom')
+    say = lambda line: print('  ' + line)  # noqa: E731
+    mine, theirs = find(std, cus, patch, log=say)
+    code = spans({a + k for a, n in mine + theirs for k in range(0, n, 2)})
+    out = [[f'{a:08X}', n] for a, n in code]
     rewrite(patch_path, 'stock_code', out)
     rewrite(code_path, 'stock', out)
+    tables = library_tables(std, cus, say) if encrypted(std, cus) else []
+    out = [[f'{a:08X}', n] for a, n in tables]
+    rewrite(patch_path, 'stock_data', out)
+    rewrite(code_path, 'stock_plain', out)
 
 
 if __name__ == '__main__':

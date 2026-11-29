@@ -32,7 +32,10 @@ Linux and on Windows, including under Wine, and has the instructions built in. S
 | 6             | Street Fighter III 3rd Strike: Makoto Fix         | Standard SH2 and Custom SH2     |
 | 7             | Street Fighter III 4rd Strike                     | Standard SH2 and Custom SH2     |
 
-Bank 2 (2nd Impact) is left as it is: it already has a widescreen option of its own.
+Bank 2 (2nd Impact) is not made wide: it already has a widescreen option of its own. From v1.6.0 the tool
+corrects that bank's `Standard SH2` file, and a few places in the `Custom SH2` files of four other games, where
+Darksoft's files store a halfword in the wrong form. Nothing about how the games play changes; see
+[Corrections to the Darksoft files](#corrections-to-the-darksoft-files).
 
 (*) Darksoft's bank 3 and 4 Custom SH2 files hold different revisions of the two JoJo games, which the patch
 does not fit. The patched pack replaces those two Custom SH2 banks with the revision of the Standard SH2 files,
@@ -244,6 +247,10 @@ instructions for your UltraSIMM kit. Use the `Standard SH2` program files on a b
 program SIMM files (`SIMM 1-2`) differ from the original pack; `SIMM 3-6` are copied unchanged. With the
 2021-04-02 pack, flash one of the two SIMM 5 files, as you would with the original.
 
+The `Standard SH2` file of 2nd Impact (bank 2) and the `Custom SH2` files of New Generation, Warzard, 3rd
+Strike and Makoto Fix also carry the small corrections described under
+[Corrections to the Darksoft files](#corrections-to-the-darksoft-files).
+
 In the `Custom SH2` files, the two JoJo banks (3 and 4) now hold the same revision of each game as the
 `Standard SH2` files, not the revision Darksoft put there (see
 [JoJo on a Custom SH2 board](#jojo-on-a-custom-sh2-board)). That has never been run on a board. If a JoJo game
@@ -368,6 +375,18 @@ The MRAs use the same header, ROM order and interleave as Jotego's published CPS
     data on the way.
 
   What MAME cannot show: that a security cart behaves as MAME models it.
+- **Does MAME hide a wrongly stored instruction?** Darksoft's experience from 2012 is that MAME ignored one where
+  the real machine throws an exception. MAME 0.289 does not ignore it: with an illegal opcode planted in the
+  per-frame loop of official 2nd Impact (`FFFF` at 06000868), the CPU took the game's illegal-instruction
+  handler (vector 4, 06000418). In the 1P and 2P fights of the two JoJo Custom SH2 banks, and of the corrected
+  New Generation, Warzard, 3rd Strike and Makoto Fix ones, no exception handler was reached. The limit is
+  elsewhere: 82% of all 16-bit values are legal SH-2 opcodes, so a wrongly stored instruction usually runs
+  as some other instruction, on MAME and on a board alike, and a test only vouches for the code it ran.
+- **The corrections to Darksoft's files (v1.6.0)** were checked three ways: the corrected 2nd Impact Standard
+  SH2 file equals the official image decoded by `tools/cps3table.py` except Darksoft's own 14 bytes; the
+  corrected pack differs from the v1.5.0 one in exactly the listed halfwords and each file's sum byte; and the
+  four corrected Custom SH2 banks, run on MAME's dead-cart machine with the UltraBIOS, gave the same 41
+  snapshots each over 12,600 frames as the v1.5.0 files.
 - **The test menu's SIMM check (8-2) in the two JoJo games:** the game compares an 8-bit sum of each SIMM with
   a table in the BIOS, not in the game. On MAME's dead-cart machine with the Custom SH2 UltraBIOS, SIMM1 shows
   NG and SIMM2 OK, with Darksoft's own unpatched Custom SH2 JoJo files and with the patched ones alike. The
@@ -391,6 +410,119 @@ The MRAs use the same header, ROM order and interleave as Jotego's published CPS
 - JoJo's Venture and JoJo HFTF in WIDE, the bridge stage: at the two ends of the stage the fighters stop 40
   to 48 pixels short of the screen edge, because the picture cannot slide all the way to the stage end there
   (see the same section).
+
+## cps3table: instruction tables from a dump
+
+`tools/cps3table.py` is a tool of its own, of use to anyone who makes Custom SH2 (security cart) versions of
+CPS-3 programs. It needs Python 3 with numpy and the files `tools/sh2map.py` and `tools/cps3crypt.py` next to it;
+nothing else of this project.
+
+A security cart whose key is lost, and Darksoft's Custom SH2 files, work like this: the CPU XORs a halfword with
+a mask of its address when it fetches it as an instruction, and reads data as it is stored. To store a program
+for such a CPU you need a table that says, halfword by halfword, what is an instruction. The tool makes that
+table from a dump of the game, without play tracing and without an emulator:
+
+```bash
+python3 tools/cps3table.py table sfiii3nr1.zip --out tables
+```
+
+The argument is one of your own MAME NO CD sets (a .zip or a folder with the chips `<name>-simm1.0` and so on).
+It writes `<name>-table.json` (the table as runs, with the SHA-256 of the program it describes) and
+`<name>-table.bin` (one bit per halfword from 06000000 on, most significant bit first, so one table byte covers
+16 program bytes). With `--images` it also writes the program in both forms, `<name>-standard.bin` and
+`<name>-custom.bin`; those hold game data and are for your own use.
+
+- **2nd Impact** (`sfiii2`) is the one game Capcom stored for key 0: instructions XORed, data plain. Its dump
+  holds the split itself. The tool follows the image the way the cart does (a halfword is decoded when it is
+  followed as an instruction and read as stored when it is data), so no table from anyone goes in.
+- **The other five games** are stored XORed whole with the game's key, instructions and data alike, so their
+  dumps give the true program and say nothing about the split. The tool decrypts the program and analyzes it:
+  it follows every reference (reset vectors, branches, calls, pointers to code, switch tables) and then tries
+  the stretches of the code area that nothing refers to.
+
+Merged sets with a revision in the chip names (`sfiii3(__990608)-simm1.0`) are read too. `--ultrabios` is for
+Red Earth, whose official program stops at "NO CD-ROM DRIVE" on an UltraSIMM cart: it makes Darksoft's own 16
+halfwords of changes first (the CD-drive routine returns at once, one check always passes, the region comes
+from the RAM byte his BIOS menu sets). The other games boot from the official bytes as they are.
+
+A second command checks an existing Custom SH2 image against its Standard SH2 one, as two raw files or as one
+bank of a Darksoft pack:
+
+```bash
+python3 tools/cps3table.py check --pack "Darksoft CPS-3 2021-01-09" --bank 0
+```
+
+It lists the instructions the program's own code flow reaches that the Custom image stores plain (a security
+cart would execute garbage there), and the halfwords it stores encrypted that are not instructions.
+
+How good the table is, measured:
+
+- On the official 2nd Impact image, the cart reading finds 448,407 instruction halfwords. What is left of the
+  code area is 1,793 halfwords of padding (FFFF, 0000, nop; Capcom stored those XORed too), one pointer table
+  and two byte tables. Written back out in Custom form, the result is the dump itself, byte for byte.
+- The analysis of the decrypted 2nd Impact program, which has no cipher to tell data from code, finds the same
+  448,407 halfwords: none wrong, none missed.
+- Against Darksoft's tables of the same programs it agrees on 562,883 of 562,887 instruction halfwords of 3rd
+  Strike, 319,636 of 319,689 of New Generation and 481,655 of 481,670 of Warzard.
+- The official 3rd Strike set (`sfiii3nr1`) decrypted whole with its key is Darksoft's Standard SH2 program
+  except 17 bytes of his own changes (the region and no-CD literals, the sum bytes), which confirms that the
+  Standard SH2 files are the true programs.
+- Three of Darksoft's Custom SH2 banks turned out to hold exactly the program of an official set in key-0 form,
+  his own changed bytes apart: 3rd Strike 990608 (bank 6), JoJo HFTF 990927 (bank 4) and Red Earth 961121
+  (bank 1). For each, the table made from the official set was put on Darksoft's own program bytes and the two
+  images, differing in nothing but the table, were run side by side on MAME's dead-cart machine for 12,600
+  frames of the same inputs. 3rd Strike and Red Earth: all 41 snapshots identical. HFTF: they part after 2,600
+  frames, and the whole difference is the six table halfwords described under
+  [Corrections to the Darksoft files](#corrections-to-the-darksoft-files): with those stored plain in
+  Darksoft's image the two runs are identical again. A read watchpoint shows the game reading those bytes as
+  data (from 061C3856) and never executing them.
+- Every table it writes was read back: the bitmap equals the JSON runs, and the Standard image with the table
+  applied is the Custom image, for all six official sets tried.
+
+That testing found two mistakes in the analysis, both fixed, and both of a kind an exception-free run does not
+show (the game went on, differently):
+
+- In Red Earth it took four halfwords of a table of small numbers (0611C8C0: `0004 0002 000B 000C`) for a tiny
+  routine. The game reads them as data, and with them encrypted it behaved differently from frame 2,300 on. A
+  short stretch that nothing refers to now has to follow code to count.
+- In JoJo HFTF 990927 it missed 33 routines (2,439 halfwords) that nothing visible refers to and that sit
+  behind a literal pool between two parts of the code. A gap between two code regions that explores as code is
+  now joined to them.
+
+Neither changes the tables this project ships: the two JoJo maps come out byte-identical.
+
+The long test (v1.6.0), on MAME 0.289. Eight input scripts of 40,000 frames each (11 minutes of play): four 1P
+games and four 2P versus games, each with other characters, all six buttons and the four directions at random,
+a coin and the start buttons again every 20 seconds.
+
+- **Against the ordinary machine.** Each Custom SH2 bank this project ships ran on the dead-cart machine, and the
+  same patched program ran on MAME's ordinary CPS-3 machine, where a real key decrypts everything and no table
+  exists, with the same inputs. Pictures were compared every 1,000 frames. New Generation, Warzard, JoJo's Venture
+  and JoJo HFTF: 320 of 320 pixel-identical, each. 3rd Strike and Makoto Fix cannot be compared whole (the
+  dead-cart machine has no SIMM 6, so their backgrounds stay black there); of what it does draw, 299 and 302
+  of 320 pictures agree, and the others are frames where it draws nothing at all or a stage object covers a
+  fighter. This is the strongest check there is short of a board.
+- **Audit of every data read.** While the dead-cart machine ran, every data read in the code area was checked
+  against the table (about 12 billion reads per image), and every halfword of the code area that is stored
+  plain and is not known data had a breakpoint. Ten images (the six shipped banks and four images made by
+  `tools/cps3table.py` from official sets): no plain halfword was executed and no halfword stored as an
+  instruction was read as data, with one exception that is the games' own doing: both JoJo games read eight
+  halfwords of their own code as data when they start a task (they load the status register and GBR from
+  them). Making those reads return the plain values changes no picture.
+- **Table against table.** Darksoft's program bytes under his table and under ours, for 3rd Strike 990608, Red
+  Earth and JoJo HFTF 990927 (his six table halfwords stored plain): 320 of 320 pictures identical, each. The
+  v1.5.0 Custom SH2 banks of New Generation, Warzard, 3rd Strike and Makoto Fix against the corrected ones: 160
+  of 160, each.
+- **A crash that is the game's.** In one 2P script JoJo HFTF jumps to address 0 after about 27,500 frames. It
+  does so without the widescreen patch too, and on the ordinary machine, where the same match plays out pixel
+  for pixel up to the same call (0616D5AA). It is in the 990913 revision that the pack's Standard SH2 file
+  holds, not in anything this project adds.
+
+What the long test does not cover: WIDE mode (the runs were in NORMAL), the test menu, and whatever those eight
+scripts never reached.
+
+What it cannot promise: code that is reached only through an address computed at run time and that also fails
+to explore cleanly from its start would be missed. And no table is proven until a real board has run the game.
 
 ## Building the patches from source
 
@@ -549,7 +681,9 @@ by `tools/custom_map.py` from three sources:
   calls, pointers to code, switch tables), and the stretches nothing refers to are taken as code when they
   decode cleanly. Run on the banks where Darksoft's Custom SH2 file is the same program, it finds 562,883 of
   the 562,887 instruction halfwords of 3rd Strike, 319,636 of 319,689 of New Generation and 481,655 of 481,670
-  of Warzard, and marks 301, 183 and 326 more that Darksoft stores plain (code nothing refers to).
+  of Warzard, and marks 301, 183 and 279 more that Darksoft stores plain (code nothing refers to). On 2nd
+  Impact, whose official image holds Capcom's own split, it finds exactly the instructions the cart finds
+  (see [cps3table](#cps3table-instruction-tables-from-a-dump)).
 - **Darksoft's own Custom SH2 file of the other revision**, wherever the two revisions hold the same code at
   shifted addresses: it has 97% (Venture) and 99.6% (HFTF) of the map's instructions as instructions and none
   of its literal pools and switch tables as instructions. Where the code flow marks an unreferenced stretch
@@ -557,7 +691,8 @@ by `tools/custom_map.py` from three sources:
   to are therefore stored part encrypted, part plain. The two disagree outright in one place: 1,875 halfwords
   at the end of Venture's code (061755F0-06176628, the C runtime library). The code flow reaches them and
   Darksoft's file stores them plain, although its own encrypted code holds pointers into them. The map has
-  them as instructions.
+  them as instructions. The only other difference is the byte table in front of the library's shift routine:
+  Darksoft's files encrypt its last bytes, the map has them plain, as Capcom's own 2nd Impact image does.
 - **MAME**, as a check of the result: the patched Standard SH2 game was run with every instruction fetch and
   every data read of the program recorded, and again with the data reads returning what the new Custom SH2
   file holds (which is how the game would see it on a security cart). A second check needs no such script:
@@ -566,6 +701,42 @@ by `tools/custom_map.py` from three sources:
 
 `tools/check_custom.py` verifies each written bank: it must be the patched Standard SH2 program with exactly
 the map's halfwords encrypted, and each SIMM's byte sum must equal the Standard SH2 file's.
+
+### Corrections to the Darksoft files
+
+New in v1.6.0. These are not part of the widescreen patch; they put right halfwords that Darksoft's files store
+in the wrong form. They were found with `tools/cps3table.py` after the official 2nd Impact image showed how far
+the code-flow analysis can be trusted (see [cps3table](#cps3table-instruction-tables-from-a-dump)). None of
+them changed a single frame in the test runs, and none has run on a board.
+
+- **2nd Impact, `Standard SH2` file (bank 2).** Darksoft's Custom SH2 file of 2nd Impact is the official image
+  (14 bytes of his own apart). His Standard SH2 file is that image decoded with his table, and the table misses
+  348 instruction halfwords: there the file still holds the encrypted value, and a standard SH-2 would execute
+  garbage if it got there. Examples: the `jmp @r3` and its delay slot at 0602FBB0, the second branch of a tail
+  call in a stage handler; the delay slot of a loop at 060ED76C, in a string routine only the crash monitor's
+  disassembler calls. 34 test runs of the official game (attract mode, 1P and 2P fights across the roster)
+  never executed any of them, so this is unlikely to be something you have seen. The tool decodes the 348
+  instructions and 1,787 halfwords of padding; the file is then the official image decoded, nothing else
+  (`tools/standard_fix.py check` proves that from the pack's own Custom file). The list
+  (`patches/bank2-sfiii-2nd-impact-standard-fix.json`) holds addresses only. A pack whose bank 2 is another
+  program is left as it is.
+- **New Generation, `Custom SH2` file (bank 0).** 38 instruction halfwords that the program's own code flow
+  reaches are stored plain: the delay slot of a return at 060899F6, a routine's first instructions at
+  06090E5E, two "return 0" stubs at 060B65B4, a branch at 063C0076 and cases of a switch at 063CE284, 063CE4C8
+  and 063CE554. A security cart would execute garbage there. They are now stored encrypted.
+- **Warzard, 3rd Strike and Makoto Fix, `Custom SH2` files (banks 1, 5, 6).** The last 8 bytes of the byte
+  table in front of the C library's 64-bit shift routine (`00 0C 22 36 48 58 66 72`; Warzard 0612804C, 3rd
+  Strike 0612D8EC, Makoto Fix 0612DA38) are stored encrypted. They are data the routine reads with `mov.b`, and
+  the third of those four halfwords (`4858`) is not an SH-2 instruction at all. Capcom's own 2nd Impact image stores its
+  version of the table plain to the last byte, and Darksoft's files store the older version of the same table
+  (`.. 48 56 62 6C`), which these games carry too, plain. They are now stored plain. The JoJo banks, written
+  from our own table, had them plain already.
+
+What was left alone: instructions in stretches nothing refers to that Darksoft's Custom SH2 files store plain
+(145 halfwords in New Generation, a few hundred in the others). Nothing reaches them, so they do not run.
+
+`tools/custom_gaps.py` makes the Custom SH2 lists and `tools/standard_fix.py` the 2nd Impact one, both from the
+pack alone; `tools/make_pack.sh --build` runs them.
 
 ### Warzard (Red Earth)
 

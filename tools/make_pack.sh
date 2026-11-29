@@ -19,7 +19,8 @@
 # (bank 4), 3rd Strike (bank 5), Makoto Fix (bank 6) and 4rd Strike (bank 7), patched in both the Standard SH2 and
 # the Custom SH2 program files. Darksoft's bank 3 and 4 Custom files hold other revisions of the two JoJo games:
 # those two Custom banks are written anew from the patched Standard program (tools/custom_map.py). Everything
-# else stays as Darksoft has it. (2nd Impact, bank 2, has its own wide option.)
+# else stays as Darksoft has it. 2nd Impact (bank 2) has its own wide option and is not patched; its Standard SH2
+# file gets the instructions decoded that the pack still holds encrypted there (tools/standard_fix.py).
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 [ $# -ge 2 ] || { sed -n '2,/^set -e/p' "$0" | sed '$d'; exit 2; }
@@ -113,6 +114,9 @@ open('$B/banks/bank1-custom.bin', 'wb').write(read_program_bank('$PACK/SIMM 1-2'
              7:bank7-sfiii-4rd-strike; do
         python3 "$ROOT/tools/custom_gaps.py" "$PACK" "${g%%:*}" "$P/${g#*:}.json" "$P/${g#*:}-code.json"
     done
+
+    echo '== 2nd Impact (bank 2): instructions the Standard SH2 file still holds encrypted'
+    python3 "$ROOT/tools/standard_fix.py" make "$PACK" "$P/bank2-sfiii-2nd-impact-standard-fix.json"
 fi
 [ -f "$P/bank5-sfiii-3rd-strike.json" ] || { echo "no prebuilt patches in $P: run with --build"; exit 1; }
 

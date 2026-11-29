@@ -494,5 +494,11 @@
    "code": []
   }
  ],
- "stock_code": []
+ "stock_code": [],
+ "stock_data": [
+  [
+   "0612DA38",
+   8
+  ]
+ ]
 }

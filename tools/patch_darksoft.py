@@ -104,6 +104,31 @@ def encrypt_stock_code(bank, spans, simm, root, bank_no):
     return done
 
 
+def plain_stock_data(bank, spans, simm, root, bank_no):
+    """The other gap of Darksoft's split: data his Custom file stores encrypted (the patch's "stock_data" list,
+    from tools/custom_gaps.py: the byte table of the library's shift routine, which Capcom's own key-0 image
+    stores plain). Stored plain here: the Standard file's value. Returns the number of halfwords."""
+    base = SIMM_BASE[simm]
+    mine = [(a, n) for a, n in spans if base <= a < base + 0x800000]
+    if not mine:
+        return 0
+    words = read_simm_words(*simm_paths(root, simm, 'Standard'))
+    per = len(words) // NBANK
+    std = words[bank_no * per:(bank_no + 1) * per].astype('>u4').tobytes()
+    done = 0
+    for addr, n in mine:
+        for a in range(addr, addr + n, 2):
+            off = a - base
+            s, m = int.from_bytes(std[off:off + 2], 'big'), mask16(a)
+            v = int.from_bytes(bank[off:off + 2], 'big')
+            if v not in (s, s ^ m):
+                sys.exit(f'Custom SIMM{simm} bank {bank_no}: {a:08X} holds {v:04X}, neither the Standard file\'s '
+                         f'{s:04X} nor its encrypted form: not the program this patch was made for; nothing written')
+            bank[off:off + 2] = s.to_bytes(2, 'big')
+            done += 1
+    return done
+
+
 def patch_bank(bank, runs, base, form):
     for r in runs:
         addr, old, new = int(r['addr'], 16), bytes.fromhex(r['old']), bytes.fromhex(r['new'])
@@ -176,8 +201,9 @@ def main(argv=None):
         sys.exit(f'{src}: no "SIMM 1-2" folder (give the folder that holds "SIMM 1-2" and "SIMM 3-6")')
     # stock instructions the patch brings to life; Darksoft's Custom file may store them plain (custom_gaps.py)
     stock = [(int(x, 16), n) for x, n in patch.get('stock_code', [])]
-    if any(all(int(r['addr'], 16) >> 23 != x >> 23 for r in patch['runs']) for x, _ in stock):
-        sys.exit(f'{a.patch}: "stock_code" names a SIMM the patch has no runs in')
+    stock_data = [(int(x, 16), n) for x, n in patch.get('stock_data', [])]
+    if any(all(int(r['addr'], 16) >> 23 != x >> 23 for r in patch['runs']) for x, _ in stock + stock_data):
+        sys.exit(f'{a.patch}: "stock_code" or "stock_data" names a SIMM the patch has no runs in')
     notes = []
 
     # read and patch everything in memory first; write only if every bank checks out
@@ -209,8 +235,12 @@ def main(argv=None):
             if kind == 'Custom' and form == 'encrypted':
                 n = encrypt_stock_code(bank, stock, simm, os.path.join(src, 'SIMM 1-2'), a.bank)
                 if n:
-                    notes.append(f'Custom SIMM{simm} bank {a.bank}: {n} stock instruction halfword(s) the patch '
-                                 'runs stored encrypted too')
+                    notes.append(f'Custom SIMM{simm} bank {a.bank}: {n} stock instruction halfword(s) the pack '
+                                 'stores plain stored encrypted')
+                n = plain_stock_data(bank, stock_data, simm, os.path.join(src, 'SIMM 1-2'), a.bank)
+                if n:
+                    notes.append(f'Custom SIMM{simm} bank {a.bank}: {n} halfword(s) of a library byte table the '
+                                 'pack stores encrypted stored plain')
             fix = SUM_FIX[simm] - SIMM_BASE[simm]
             bank[fix] = (bank[fix] + before - sum(bank)) % 256
             assert sum(bank) % 256 == before
