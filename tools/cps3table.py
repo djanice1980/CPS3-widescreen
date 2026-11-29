@@ -69,7 +69,7 @@ cart's CPU does.
                     plain (<name>-standard.bin), with the table
 Standard to Custom is the direction the analysis was measured on. Custom to Standard is exact for an image that
 stores its padding XORed (Capcom's 2nd Impact); for one that stores it plain, a table right in front of a routine
-nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in our round trips,
+nothing refers to can lose its last halfwords to that routine (4 to 18 halfwords per program in my round trips,
 207 for Warzard); the tool says how many such starts it saw, and --data keeps a range as data.
 docs/cps3table.md is the step-by-step guide, including how to test a Custom image in MAME ("mame" below).
 
@@ -150,7 +150,7 @@ GAMES = {
 PAD = (0xFFFF, 0x0000, 0x0009)      # what fills the gaps between routines: nothing, zero, nop
 
 # ---- what Darksoft changes in a game for his UltraSIMM kit ----------------------------------------------------
-# Read off his own files (each official program we hold against his bank of it). His BIOS (UltraBIOS / SuperBIOS)
+# Read off his own files (each official program at hand, held against his bank of it). His BIOS (UltraBIOS / SuperBIOS)
 # is laid out like 3rd Strike's and keeps the region its menu selects in RAM.
 REGION_RAM, NOCD_RAM = 0x0207F000, 0x0207F004
 # 32-bit literals: the BIOS ROM byte the game reads -> the RAM byte his BIOS menu sets. 3rd Strike (both revisions):

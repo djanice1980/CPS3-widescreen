@@ -25,7 +25,8 @@ sets).
 Five jobs people ask for, each shown two ways that do the same thing:
 
 - **in the window version**, the CPS3 Conversion Tool: get it from
-  https://github.com/djanice1980/cps3-conversion-tool (its README says how to build and start it);
+  https://github.com/djanice1980/cps3-conversion-tool/releases/latest (ready-made for Linux and Windows; its
+  README says how to start it);
 - **as a command** of the Python tool in this project (what you need for it is in
   [section 2](#2-what-you-need)).
 
@@ -468,7 +469,7 @@ reports:
 - **Padding stored plain** (Darksoft's Custom SH2 files, and the images this tool writes): exact for everything
   the program's references reach. For a routine that nothing refers to, the image alone cannot always say
   where it starts if a table sits right in front of it: the table's last halfwords, XORed, read as valid
-  instructions four times out of five. In our tests, eleven programs were converted to Custom and back: one
+  instructions four times out of five. In my tests, eleven programs were converted to Custom and back: one
   came back exactly, nine differed in 4 to 18 halfwords, and Warzard in 207. The tool
   prints how many such doubtful starts it saw and the first addresses. If you know a table is there, name it
   with `--data`.

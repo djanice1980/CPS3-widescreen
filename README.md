@@ -771,7 +771,7 @@ them changed a single frame in the test runs, and none has run on a board.
   the third of those four halfwords (`4858`) is not an SH-2 instruction at all. Capcom's own 2nd Impact image stores its
   version of the table plain to the last byte, and Darksoft's files store the older version of the same table
   (`.. 48 56 62 6C`), which these games carry too, plain. They are now stored plain. The JoJo banks, written
-  from our own table, had them plain already.
+  from my own table, had them plain already.
 
 What was left alone: instructions in stretches nothing refers to that Darksoft's Custom SH2 files store plain
 (145 halfwords in New Generation, a few hundred in the others). Nothing reaches them, so they do not run.
