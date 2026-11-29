@@ -42,6 +42,13 @@ does not fit. The patched pack replaces those two Custom SH2 banks with the revi
 patched and stored the way a security cart needs it. This is new in v1.5.0, was checked in MAME only and has
 never run on a board: see [JoJo on a Custom SH2 board](#jojo-on-a-custom-sh2-board).
 
+**Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold JoJo's Venture 981202 and JoJo HFTF
+990913. There are widescreen patches for JoJo's Venture 990128 (the last revision) and JoJo HFTF 990927 as well.
+The app does not use them, since the pack does not hold those programs; the conversion tool puts either one
+into a bank from your own set, with widescreen and everything else (`to-darksoft <your set>.zip --bank 3
+--widescreen`; [guide](docs/cps3table.md#common-jobs-step-by-step)). There is no patch for HFTF 991015.
+[How they were made and tested](#the-newer-jojo-revisions).
+
 What widescreen does:
 
 - Fights show more of each stage on both sides.
@@ -742,6 +749,35 @@ by `tools/custom_map.py` from three sources:
 
 `tools/check_custom.py` verifies each written bank: it must be the patched Standard SH2 program with exactly
 the map's halfwords encrypted, and each SIMM's byte sum must equal the Standard SH2 file's.
+
+### The newer JoJo revisions
+
+The patches for JoJo's Venture 990128 and JoJo HFTF 990927 are the same module and the same hooks as for 981202
+and 990913, built for the newer programs. A later revision is the same program with its code and data moved:
+in HFTF by a shift that grows to +0x158 through the image, in JoJo's Venture by more and less at different
+places, and there the RAM variables moved too (the camera by +0x18, the settings by +0x2BA4).
+`tools/revmap.py` finds every address the patch build uses in the newer program and says what each one rests
+on: the instructions at the address found once in the new program (PC-relative displacements masked), the
+pointers that refer to it paired between the two programs (the camera position alone has 557 such pairs), or
+the unchanged stretch it lies in. The build (`tools/build_jojoba.py jojo128` / `jojoba927`) then asserts, as for
+the old revisions, what every literal, table slot and hooked instruction holds before it changes it, and that
+the room the module takes is empty.
+
+Tested in MAME on its dead-cart machine with Darksoft's Custom SH2 UltraBIOS, both games, as Custom SH2 images
+with Darksoft's changes (the form they have in a bank of his pack):
+
+- With SCREEN MODE on NORMAL the patched game is picture for picture the unpatched revision: 40 of 40 pictures
+  per game over a 1P and a 2P script of 40,000 frames each.
+- The unpatched games never read the ROM stretch the patch puts its code in, and never touch the RAM it uses,
+  in those runs and in the test menu; only the BIOS memory test at boot goes over that RAM.
+- SCREEN MODE sets to WIDE in the test menu and is saved; from that EEPROM the same two scripts run 495 pixels
+  wide, and so do the ten test-menu scripts.
+- In every run each data read was checked against the instruction table (over 10 billion per game), and no
+  halfword was executed that the table does not call an instruction. The SIMM check of the test menu reads
+  the whole program, as it must, and both games read eight halfwords of their own code at task start, as the
+  old revisions do.
+
+Not tested: a real board, and MAME's ordinary machines (the sets at hand have no NO CD BIOS of these games).
 
 ### Corrections to the Darksoft files
 

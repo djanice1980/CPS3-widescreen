@@ -54,8 +54,9 @@ this project's widescreen patches fits it. "table" and "to-darksoft" print the s
 table, the images and the bank are those of the widescreen game. A patch fits when the program holds, at every
 place the patch changes, exactly the bytes the patch was made against; that is checked first, and nothing is
 written when it does not. The patches are the files in ../patches next to this tool (--patches DIR for another
-place); they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202, JoJo HFTF
-990913, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own and needs none). The patch
+place); they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202 and 990128,
+JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own and
+needs none). The patch
 says which of its bytes are instructions; those are taken as they are, the rest of it as data, and the game
 around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself
 does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has one, cannot run them.
@@ -292,7 +293,9 @@ WIDESCREEN = [
     ('bank0-sfiii-new-generation', 'Street Fighter III New Generation 970204'),
     ('bank1-warzard', 'Red Earth / Warzard 961121'),
     ('bank3-jojos-venture', "JoJo's Venture 981202"),
+    ('jojos-venture-990128', "JoJo's Venture 990128"),
     ('bank4-jojos-bizarre-adventure', "JoJo's Bizarre Adventure (HFTF) 990913"),
+    ('jojos-bizarre-adventure-990927', "JoJo's Bizarre Adventure (HFTF) 990927"),
     ('bank5-sfiii-3rd-strike', 'Street Fighter III 3rd Strike 990512'),
     ('bank6-sfiii-makoto-fix', 'Street Fighter III 3rd Strike 990608 (and Makoto Fix)'),
     ('bank7-sfiii-4rd-strike', 'Street Fighter III 4rd Strike'),
@@ -1039,6 +1042,11 @@ MAME_SETS = {
     'bank4-jojos-bizarre-adventure': dict(mame='jojobanr2', key='jojoba', eeprom='jojobanr2', id='jojobawo', year=1999,
                                           title="JoJo's Bizarre Adventure: Heritage for the Future",
                                           buttons='BUTTONS_JOJO'),
+    'jojos-venture-990128': dict(mame='jojon', key='jojo', eeprom='jojon', id='jojonwo', year=1999,
+                                 title="JoJo's Venture (990128)", buttons='BUTTONS_JOJO'),
+    'jojos-bizarre-adventure-990927': dict(mame='jojobanr1', key='jojoba', eeprom='jojobanr2', id='jojobanr1wo',
+                                           year=1999, buttons='BUTTONS_JOJO',
+                                           title="JoJo's Bizarre Adventure: Heritage for the Future (990927)"),
     'bank5-sfiii-3rd-strike': dict(mame='sfiii3nr1', key='sfiii3', eeprom='sfiii3nr1', id='sfiii3wo', year=1999,
                                    title='Street Fighter III 3rd Strike: Fight for the Future', buttons='BUTTONS6'),
     'bank6-sfiii-makoto-fix': dict(mame='sfiii3n', key='sfiii3', eeprom='sfiii3n', id='sfiii3nwo', year=1999,

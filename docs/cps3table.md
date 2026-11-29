@@ -54,6 +54,18 @@ What is in which bank of the pack, and what the tool needs for it:
 A widescreen patch fits one revision only. If your set is another revision, the tool says "none fits" and
 writes nothing; use the bank's own program instead (job 1, "without an official set").
 
+**Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
+are widescreen patches for two newer ones as well, so you can put a newer revision into the bank instead, from
+your own set, with the same command as any other game:
+
+| Bank | Game | Newer revision | Your MAME NO CD set | Note |
+|---|---|---|---|---|
+| 3 | JoJo's Venture | 990128, the last one | `jojon` | |
+| 4 | JoJo's Bizarre Adventure (HFTF) | 990927 | `jojobanr1` | not the last one: there is a 991015 (`jojoban`), for which there is no patch yet |
+
+The 990913 revision of HFTF that the pack holds can jump to address 0 in a long two-player game (it does so
+without any patch too; [README](../README.md#status-and-known-issues)).
+
 ### Job 1: a Standard SH2 Darksoft pack with widescreen, all fixes, and the region from UltraBIOS
 
 ### Job 2: the same for a Custom SH2 board
@@ -215,7 +227,8 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 
 - The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
   that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
-- It works for New Generation, JoJo's Venture 981202, JoJo HFTF 990913 and 3rd Strike 990512 and 990608. Not
+- It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913 and 990927, and 3rd Strike
+  990512 and 990608. Not
   for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
   4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
   pack ([README, "MiSTer"](../README.md#mister)); they carry Darksoft's region change.
@@ -590,10 +603,11 @@ python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>
 What to know:
 
 - **Which games.** There is a patch for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture
-  981202, JoJo HFTF 990913, 3rd Strike 990512 and 3rd Strike 990608 (the base of Makoto Fix), and one for the
+  981202 and 990128, JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 3rd Strike 990608 (the base of Makoto
+  Fix), and one for the
   hack 4rd Strike. 2nd Impact needs none: it has a wide screen setting of its own in its test menu. A patch is
-  made for one revision. For another revision of the same game (JoJo's Venture 990128, JoJo HFTF 990927) the
-  tool says that none fits, and `--widescreen` stops without writing anything.
+  made for one revision. For a revision without a patch (JoJo HFTF 991015, say) the tool says that none fits,
+  and `--widescreen` stops without writing anything.
 - **How it decides.** A patch fits when the program holds, at every place the patch changes, exactly the bytes
   the patch was made against. So it also works on a plain program image, for example a bank of a Darksoft pack
   taken out with `from-darksoft`, and it says so when the patch is already in the program.
