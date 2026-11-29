@@ -417,6 +417,9 @@ The MRAs use the same header, ROM order and interleave as Jotego's published CPS
 CPS-3 programs. It needs Python 3 with numpy and the files `tools/sh2map.py` and `tools/cps3crypt.py` next to it;
 nothing else of this project.
 
+**Step-by-step directions, including how to convert your own program and test it in MAME, are in
+[docs/cps3table.md](docs/cps3table.md).**
+
 A security cart whose key is lost, and Darksoft's Custom SH2 files, work like this: the CPU XORs a halfword with
 a mask of its address when it fetches it as an instruction, and reads data as it is stored. To store a program
 for such a CPU you need a table that says, halfword by halfword, what is an instruction. The tool makes that
@@ -445,6 +448,24 @@ Red Earth, whose official program stops at "NO CD-ROM DRIVE" on an UltraSIMM car
 halfwords of changes first (the CD-drive routine returns at once, one check always passes, the region comes
 from the RAM byte his BIOS menu sets). The other games boot from the official bytes as they are.
 
+`convert` does the same for any raw program image, a patched game or software of your own, in either direction
+(`--to custom` or `--to standard`), with hints for what only you can know (`--entry`, `--code`, `--data`). `mame`
+makes a folder that runs a Custom SH2 image on MAME's dead-cart machine, with an audit that reports any
+instruction the table lacks and any data it marks as an instruction.
+
+`from-darksoft` turns one bank of a Darksoft pack into a MAME set, and `to-darksoft` puts a MAME set or your own
+program into a bank of a (copy of a) pack, as Standard SH2 program, Custom SH2 program and graphics, with
+Darksoft's own changes for his BIOS and the sum bytes the test menu's SIMM check wants.
+
+`identify` says what a set or a plain program image is: the game, the revision when it is one of the official
+programs known by checksum, and whether one of this project's widescreen patches fits it. With `--widescreen`,
+`table` and `to-darksoft` put that patch into the game on the way, so an official set of a patched revision
+goes straight to a widescreen table, widescreen images or a widescreen bank (guide, section 8).
+
+Darksoft's own versions stay within reach: `copy-bank` puts a bank of your original pack back into a pack you
+have changed, byte for byte, and `to-darksoft --simm1 darksoft` makes his Standard SH2 file from an official
+set of the same revision (guide, section 9, which also says what cannot be made again from a set).
+
 A second command checks an existing Custom SH2 image against its Standard SH2 one, as two raw files or as one
 bank of a Darksoft pack:
 
@@ -462,6 +483,14 @@ How good the table is, measured:
   and two byte tables. Written back out in Custom form, the result is the dump itself, byte for byte.
 - The analysis of the decrypted 2nd Impact program, which has no cipher to tell data from code, finds the same
   448,407 halfwords: none wrong, none missed.
+- **Red Earth, corrected after v1.6.0.** The table the v1.6.0 tool made for Red Earth called 36 halfwords of
+  data instructions: 24 in the test-menu font at 0600D000-0600D6BF (six places where pixel words read as a
+  `bra` into the code next to the font) and 12 in a byte table at 060F1558. A Custom SH2 image made with that
+  table shows broken letters in the test menu. It was found when the test menu was first run under the audit;
+  the long play tests never open it. The sweep no longer takes a branch that merely lands in known code as
+  evidence that a stretch is code. Nothing else moved: the tables of 2nd Impact (still none wrong, none
+  missed), New Generation, both JoJo games in all revisions and both 3rd Strike revisions are the same as
+  before. The released pack was never affected: its Warzard Custom SH2 bank keeps Darksoft's table there.
 - Against Darksoft's tables of the same programs it agrees on 562,883 of 562,887 instruction halfwords of 3rd
   Strike, 319,636 of 319,689 of New Generation and 481,655 of 481,670 of Warzard.
 - The official 3rd Strike set (`sfiii3nr1`) decrypted whole with its key is Darksoft's Standard SH2 program

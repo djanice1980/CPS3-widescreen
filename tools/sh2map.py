@@ -85,8 +85,11 @@ class Bad(Exception):
 
 
 class Flow:
-    def __init__(self, data, base=BASE, regions=None, mask=None):
+    def __init__(self, data, base=BASE, regions=None, mask=None, plain_pad=False):
         self.data, self.base = data, base
+        self.plain_pad = plain_pad    # a key-0 image that stores the padding between routines plain (see analyze)
+        self.loose = []               # swept stretches of such an image that start behind something unknown
+        self.entries = ()             # addresses the caller knows to be code (explored like the reset vector)
         self.mask = mask              # None: a plain program. Else one 16-bit mask per halfword: the image is in
         #                               the stored form of a key-0 security cart (instructions XORed, data plain)
         self.end = base + len(data)
@@ -133,6 +136,7 @@ class Flow:
         todo = [seed]
         clash = []
         self.joined = False           # did the path run into code that was known before?
+        self.fell_in = False          # ... by running on into it (not only by a branch that lands in it)?
 
         def take(a, slot=False):
             if not self.in_code(a):
@@ -168,9 +172,11 @@ class Flow:
             while a not in code and a not in self.code:
                 op = take(a)
                 t = op >> 12
+                jumped = False
                 if t == 0xA:      # bra
                     take(a + 2, True)
                     a = a + 4 + 2 * s(op & 0xFFF, 12)
+                    jumped = True
                 elif t == 0xB:    # bsr
                     take(a + 2, True)
                     bsr.append((a, a + 4 + 2 * s(op & 0xFFF, 12)))
@@ -196,6 +202,8 @@ class Flow:
                     a += 2
                 if a in self.code:
                     self.joined = True
+                    if not jumped:
+                        self.fell_in = True
         for x in lits:
             if x in code:
                 raise Bad(f'literal at {x:08X} (read by {lits[x]:08X}) is an instruction of this path')
@@ -346,16 +354,41 @@ class Flow:
             if 'of this path' not in str(e) and ('is PC-relative data' in str(e) or 'is an instruction' in str(e)):
                 self.conflict(seed, why, str(e))
             return []
-        if why == 'sweep' and self.mask is None and len(code) < SWEEP_MIN and not (
-                lits or bsr or mova or self.joined or self.follows_code(seed)):
+        weak = len(code) < SWEEP_MIN or all(self.h(a) < 0x0100 for a in code)
+        lands = self.joined and not self.fell_in     # its only tie to known code is a branch that lands in it
+        drop = (weak or lands) and not (lits or bsr or mova or self.fell_in or self.follows_code(seed))
+        if why == 'sweep' and self.mask is None and drop:
             # a few halfwords that happen to decode, end in something like rts, touch nothing and do not follow
             # code: a table of small numbers reads like that (Red Earth 0611C8C0: 0004 0002 000B 000C, which the
-            # game reads as data). What follows code is kept: a dead end of a routine (a second return nothing
+            # game reads as data; its neighbor 0611C9EC is eight such numbers, so a stretch of any length made
+            # only of opcodes below 0100 is held to the same test). What follows code is kept: a dead end of a routine (a second return nothing
             # branches to), and the library's shift ladders (shll2 / shll2 / rts, entered through a byte table),
             # which follow each other behind the routine that uses them. With the cipher (mask) data decodes to
             # garbage and this cannot happen.
+            # A branch that lands in known code is no evidence either, whatever the length: one 16-bit value in
+            # sixteen is a bra, and in a code area its target is an instruction as often as not. Red Earth's
+            # test-menu font (0600D000-0600D6BF, 4-bit pixels) has six such stretches, as 0600D052: A461 0016,
+            # "bra 0600D918 / mov.l" (the game reads them as pixels: a Custom image with them XORed shows broken
+            # letters in the test menu), and the byte table at 060F1558 has one. Running on INTO known code
+            # still counts: that is an entry in front of a routine. Rules without this one and with it give the
+            # same table for 2nd Impact (the cart reading: none wrong, none missed), New Generation, both JoJo
+            # games and both 3rd Strike revisions; only Red Earth's changes, by these seven stretches.
             self.rejected[seed] = (why, f'{seed:08X}: {len(code)} halfwords that follow no code and refer to nothing')
             return []
+        if why == 'sweep' and self.plain_pad:
+            # Reading a key-0 image that stores padding plain (Darksoft's Custom files, and the ones
+            # tools/cps3table.py writes). Whatever is stored plain in front of a routine nothing refers to,
+            # padding or a table, reads as some instruction four times out of five once it is XORed with the
+            # mask, and the path then runs on into the real routine. Padding can be told: a stretch does not
+            # start on a halfword stored as FFFF, 0000 or nop (an instruction whose stored form happens to be
+            # one of these is a 1 in 20,000 case). A table in front of a routine cannot be told from the image
+            # (requiring the stretch to follow code was tried: it loses thousands of real instructions); such
+            # starts are counted in self.loose for the caller to report.
+            if any(a in code and self.h(a) in (0xFFFF, 0x0000, 0x0009) for a in range(seed, seed + 8, 2)):
+                self.rejected[seed] = (why, f'{seed:08X}: starts on padding stored plain')
+                return []
+            if not self.follows_code(seed, pads=64):
+                self.loose.append(seed)
         for a in code:
             self.owner[a] = seed
         self.code |= code
@@ -424,7 +457,7 @@ class Flow:
         return out
 
     def run(self):
-        self.run_seeds(self.vectors())
+        self.run_seeds(self.vectors() + [(a, 'entry given') for a in self.entries])
         while True:
             n = len(self.code)
             self.run_seeds(self.pointer_seeds())
@@ -498,7 +531,7 @@ def code_regions(flow, page=PAGE, dense=0.5, join=1024):
     return out
 
 
-def extend_regions(data, base, regions, log, slack=32, reach=0x10000, mask=None):
+def extend_regions(data, base, regions, log, slack=32, reach=0x10000, mask=None, plain_pad=False):
     """Code the references do not reach can continue past a region's end (a run of routines nothing visible
     calls): from each region's end, explore the next halfwords as code, as the sweep does, and move the end
     over every stretch that explores cleanly, until `slack` bytes in a row do not."""
@@ -506,7 +539,7 @@ def extend_regions(data, base, regions, log, slack=32, reach=0x10000, mask=None)
     for k, (lo, hi) in enumerate(regions):
         limit = min(regions[k + 1][0] if k + 1 < len(regions) else base + len(data), hi + reach)
         while True:
-            f = Flow(data, base, [r for r in regions if r != (lo, hi) and r[0] != lo] + [(lo, limit)], mask)
+            f = Flow(data, base, [r for r in regions if r != (lo, hi) and r[0] != lo] + [(lo, limit)], mask, plain_pad)
             a, end, miss = hi, hi, 0
             while a < limit and miss < slack:
                 if a in f.code or a in f.lit or a in f.table_hw:
@@ -536,7 +569,7 @@ def extend_regions(data, base, regions, log, slack=32, reach=0x10000, mask=None)
     return out
 
 
-def bridge_gaps(data, base, regions, log, mask=None, dense=0.5):
+def bridge_gaps(data, base, regions, log, mask=None, dense=0.5, plain_pad=False):
     """A run of routines nothing visible refers to can be longer than a page and start behind a literal pool: the
     code area then falls into two regions with those routines in the gap, where the sweep never looks (JoJo HFTF
     990927: 33 routines in 0602501A-06026B76). Each gap between two regions is explored as the sweep would; if
@@ -545,7 +578,7 @@ def bridge_gaps(data, base, regions, log, mask=None, dense=0.5):
     out = [regions[0]]
     for lo2, hi2 in regions[1:]:
         lo1, hi1 = out[-1]
-        f = Flow(data, base, list(regions) + [(hi1, lo2)], mask)
+        f = Flow(data, base, list(regions) + [(hi1, lo2)], mask, plain_pad)
         a = hi1
         while a < lo2:
             if not (a in f.code or a in f.lit or a in f.table_hw):
@@ -562,13 +595,14 @@ def bridge_gaps(data, base, regions, log, mask=None, dense=0.5):
     return out
 
 
-def run_flow(data, base, regions, log, name, sweep=False, mask=None):
+def run_flow(data, base, regions, log, name, sweep=False, mask=None, plain_pad=False, entries=()):
     """The flow analysis (and the sweep), run again without each seed that turned out to sit on a literal. A seed
     stays dropped only if accepted code then really reads its first or second halfword as a literal; otherwise
     it is put back and never dropped again."""
     banned, protected = set(), set()
     for _ in range(60):
-        f = Flow(data, base, regions, mask)
+        f = Flow(data, base, regions, mask, plain_pad)
+        f.entries = tuple(entries)
         f.banned = set(banned)
         f.run()
         f.flow_code = set(f.code)
@@ -590,20 +624,40 @@ def run_flow(data, base, regions, log, name, sweep=False, mask=None):
     return f
 
 
-def analyze(data, base=BASE, log=print, mask=None):
+def analyze(data, base=BASE, log=print, mask=None, entries=()):
     """mask: None for a plain program. For an image in the stored form of a key-0 security cart (an official 2nd
     Impact dump, a Darksoft Custom SH2 file), the 16-bit mask of every halfword (cps3crypt.mask_table): a halfword
     is then XORed with its mask when it is followed as an instruction and read as it is when it is data, which is
-    what that cart's CPU does. Nothing but the image itself says which halfwords are instructions."""
+    what that cart's CPU does. Nothing but the image itself says which halfwords are instructions.
+    entries: addresses known to be code that nothing in the image refers to in a way this can see (a routine
+    reached only through an address computed at run time); they are followed like the reset vector."""
     if mask is not None:
         mask = [int(x) for x in mask]
-    first = run_flow(data, base, None, log, 'first pass', mask=mask)
+    first = run_flow(data, base, None, log, 'first pass', mask=mask, entries=entries)
     regions = code_regions(first)
     log(f'first pass: {len(first.code)} instructions; code regions: '
         + ', '.join(f'{lo:08X}-{hi:08X}' for lo, hi in regions))
-    regions = extend_regions(data, base, regions, log, mask=mask)
-    regions = bridge_gaps(data, base, regions, log, mask=mask)
-    f = run_flow(data, base, regions, log, 'second pass', sweep=True, mask=mask)
+    plain_pad = False
+    if mask is not None:
+        # How does this key-0 image store the padding between routines? Capcom's own (2nd Impact) XORs it like
+        # an instruction; Darksoft's Custom files and tools/cps3table.py leave it plain. Count, among the
+        # halfwords of the code area the references do not reach, the ones that are FFFF / 0000 / nop as stored
+        # and the ones that are so once XORed.
+        known = first.code | set(first.lit) | first.table_hw
+        raw = dec = 0
+        for lo, hi in regions:
+            for a in range(lo, hi, 2):
+                if a not in known:
+                    v = first.h(a)
+                    raw += v in (0xFFFF, 0x0000, 0x0009)
+                    dec += (v ^ mask[(a - base) >> 1]) in (0xFFFF, 0x0000, 0x0009)
+        plain_pad = raw > dec
+        log(f'padding in the code area: {raw} halfwords stored plain, {dec} stored XORed: '
+            + ('padding is stored plain' if plain_pad else 'padding is stored XORed, as in Capcom\'s 2nd Impact'))
+    regions = extend_regions(data, base, regions, log, mask=mask, plain_pad=plain_pad)
+    regions = bridge_gaps(data, base, regions, log, mask=mask, plain_pad=plain_pad)
+    f = run_flow(data, base, regions, log, 'second pass', sweep=True, mask=mask, plain_pad=plain_pad, entries=entries)
+    f.plain_pad = plain_pad
     log(f'second pass: {len(f.flow_code)} instructions, {len(f.lit)} literal halfwords, {len(f.tables)} switch '
         f'tables ({len(f.table_hw)} halfwords), {len(f.rejected)} seeds dropped, {len(f.conflicts)} conflicts left')
     log(f'sweep: {f.swept} entries, {len(f.code) - len(f.flow_code)} more instructions')
