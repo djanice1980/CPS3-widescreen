@@ -463,8 +463,20 @@ programs known by checksum, and whether one of this project's widescreen patches
 goes straight to a widescreen table, widescreen images or a widescreen bank (guide, section 8).
 
 Darksoft's own versions stay within reach: `copy-bank` puts a bank of your original pack back into a pack you
-have changed, byte for byte, and `to-darksoft --simm1 darksoft` makes his Standard SH2 file from an official
-set of the same revision (guide, section 9, which also says what cannot be made again from a set).
+have changed, byte for byte (`--bank all` for the whole pack), and `to-darksoft --simm1 darksoft` makes his
+Standard SH2 file from an official set of the same revision (guide, section 9, which also says what cannot be
+made again from a set).
+
+`to-mame` writes the widescreen game as a MAME NO CD set, and with `--mister` as files for the MiSTer core,
+straight from an official set. It leaves Darksoft's region change out, because those run the official BIOS: the
+region stays where the official game reads it. (The app's MAME and MiSTer output, made from a Darksoft pack,
+carries his change.) Tested in MAME with both 3rd Strike revisions: picture for picture like the official set
+with SCREEN MODE on NORMAL, 495 pixels wide on WIDE.
+
+The guide opens with the five jobs people ask for, step by step and with pictures: a widescreen Darksoft pack
+for a Standard or a Custom SH2 board, back to Darksoft's own pack, MiSTer files, MAME sets
+([docs/cps3table.md](docs/cps3table.md#common-jobs-step-by-step)). The same tool exists as one program with a
+window, the CPS3 Conversion Tool: https://github.com/djanice1980/cps3-conversion-tool
 
 A second command checks an existing Custom SH2 image against its Standard SH2 one, as two raw files or as one
 bank of a Darksoft pack:

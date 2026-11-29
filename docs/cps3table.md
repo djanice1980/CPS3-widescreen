@@ -16,6 +16,267 @@ This is the how-to for `tools/cps3table.py`. It covers:
 
 Every command below is complete. Text in `<angle brackets>` is a placeholder you replace.
 
+If you came for a particular job, start here: [Common jobs, step by step](#common-jobs-step-by-step) (a
+widescreen Darksoft pack for a Standard or a Custom SH2 board, back to Darksoft's own pack, MiSTer files, MAME
+sets).
+
+## Common jobs, step by step
+
+Five jobs people ask for, each shown two ways that do the same thing:
+
+- **in the window version**, the CPS3 Conversion Tool: get it from
+  https://github.com/djanice1980/cps3-conversion-tool (its README says how to build and start it);
+- **as a command** of the Python tool in this project (what you need for it is in
+  [section 2](#2-what-you-need)).
+
+Text in `<angle brackets>` is a placeholder you replace. The numbered sections further down explain what happens
+underneath.
+
+**Before any job that touches a Darksoft pack: make a copy of the pack folder and work on the copy.** The pack
+folder is the one that holds `SIMM 1-2` and `SIMM 3-6`. Keep the original untouched; job 3 needs it. The tool
+writes into the pack you name and nowhere else, and only when you tick "really write" (window) or add `--write`
+(command).
+
+What is in which bank of the pack, and what the tool needs for it:
+
+| Bank | Game | Revision | Your MAME NO CD set of that revision | `--game` name | Widescreen patch |
+|---|---|---|---|---|---|
+| 0 | Street Fighter III: New Generation | 970204 | `sfiiin` or `sfiiina` | `sfiii` | yes |
+| 1 | Warzard / Red Earth | 961121 | `redearthn` | `redearth` | yes |
+| 2 | Street Fighter III: 2nd Impact | 970930 | `sfiii2n` | `sfiii2` | not needed (the game has its own setting) |
+| 3 | JoJo's Venture | 981202 | `jojonr2` | `jojo` | yes |
+| 4 | JoJo's Bizarre Adventure (HFTF) | 990913 | `jojobanr2` | `jojoba` | yes |
+| 5 | Street Fighter III: 3rd Strike | 990512 | `sfiii3nr1` | `sfiii3` | yes |
+| 6 | 3rd Strike, Makoto Fix | 990608 | `sfiii3n` (program only) | `sfiii3` | yes |
+| 7 | 4rd Strike (a hack) | based on 990608 | none | `sfiii3` | yes |
+
+A widescreen patch fits one revision only. If your set is another revision, the tool says "none fits" and
+writes nothing; use the bank's own program instead (job 1, "without an official set").
+
+### Job 1: a Standard SH2 Darksoft pack with widescreen, all fixes, and the region from UltraBIOS
+
+### Job 2: the same for a Custom SH2 board
+
+These are one job. A Darksoft pack holds every game twice, as `Standard SH2` files and as `Custom SH2` files,
+and the tool writes both in the same run. Which ones you flash depends on your board (the last step).
+
+**The whole pack in one go:** if all you want is the complete widescreen pack, the CPS3 Widescreen app of this
+project does all eight banks from your Darksoft pack with one button ([README, "The app"](../README.md#the-app)).
+The steps below do the same game by game, and can start from your own official sets.
+
+**One game, in the window:**
+
+1. Open the tab **Darksoft pack** and go to its part **Set or program into a bank**.
+2. **Source:** choose your set of the game (the `.zip`). Below the field the tool says what it recognized and
+   whether a widescreen patch fits.
+3. Tick **Apply the widescreen patch**.
+4. **Pack folder (a copy):** choose the copy of your pack. **Bank:** the game's bank from the table above.
+5. Leave **Darksoft's changes for his BIOS** ticked. That is what makes the game take its region from the
+   UltraBIOS menu.
+6. Leave **sum bytes for the test menu's SIMM check** ticked, and **SIMM 1's sum byte** on "as the SIMM check
+   expects".
+7. Tick **really write into the pack (it must be a copy)** and press **Run and write into the pack**. The
+   report at the bottom ends with "bank N of ... written".
+
+![The Darksoft pack tab after a run](img/cps3tool/02-pack-widescreen.png)
+
+**One game, as a command:**
+
+```bash
+python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
+```
+
+For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics.
+
+**Without an official set**, take the program out of the pack itself and put it back patched. Two commands per
+bank; the `--game` name is in the table:
+
+```bash
+python3 tools/cps3table.py from-darksoft "<original pack>" --bank <bank> --out banks
+```
+
+```bash
+python3 tools/cps3table.py to-darksoft banks/bank<bank>-standard.bin --game <name> --pack "<copy of the pack>" --bank <bank> --widescreen --no-gfx --write
+```
+
+In the window: the first is the part **Bank to MAME set** of the Darksoft pack tab, the second is the same
+steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game picked under **Game**, and
+**leave the bank's graphics as they are** ticked.
+
+**Bank 2, 2nd Impact,** gets no widescreen patch, but its Standard SH2 file has a fix (348 instructions that
+Darksoft's file still holds encrypted). From your official set:
+
+```bash
+python3 tools/cps3table.py to-darksoft sfiii2n.zip --pack "<copy of the pack>" --bank 2 --write
+```
+
+or from the pack alone, three commands:
+
+```bash
+python3 tools/cps3table.py from-darksoft "<original pack>" --bank 2 --out banks
+```
+
+```bash
+python3 tools/cps3table.py convert banks/bank2-custom.bin --to standard --out banks
+```
+
+```bash
+python3 tools/cps3table.py to-darksoft banks/bank2-custom-standard.bin --game sfiii2 --pack "<copy of the pack>" --bank 2 --no-gfx --write
+```
+
+**What "all fixes" means here.** Each bank written this way has:
+
+- the widescreen patch (a SCREEN MODE item in the game's test menu; nothing changes until you set it to WIDE);
+- the Custom SH2 file stored with the tool's own instruction table, which does not have the mistakes found in
+  Darksoft's tables ([README, "Corrections to the Darksoft files"](../README.md#corrections-to-the-darksoft-files));
+- for 2nd Impact, the correctly decoded Standard SH2 file;
+- the byte sums the test menu's SIMM check expects, SIMM 1 included (Darksoft's own files show SIMM 1 NG);
+- Darksoft's own changes for his BIOS, so the region and the no-CD setting come from the UltraBIOS menu.
+
+**Which files to flash:**
+
+- Standard SH2 board (the CPU replaced by a plain SH-2): the four files in `SIMM 1-2/Standard SH2`, and the
+  files in `SIMM 3-6`.
+- Custom SH2 board (Capcom's security CPU, key 0): the four files in `SIMM 1-2/Custom SH2`, and the files in
+  `SIMM 3-6`.
+
+Flash them the way you flash any Darksoft pack. Then turn widescreen on in each game
+([README, "Turning widescreen on"](../README.md#turning-widescreen-on)).
+
+Before you trust a Custom SH2 pack, check each bank you wrote:
+
+```bash
+python3 tools/cps3table.py check --pack "<copy of the pack>" --bank <bank>
+```
+
+The line that matters is "reached from references, stored PLAIN in the Custom image": it must say 0. A
+widescreen bank also shows a few halfwords under the other headings (filler instructions of the patch, and one
+value of the game that the patch no longer uses); those are expected. Know the limit: everything here was
+tested in MAME, on a model of the security CPU. None of it has run on a real board with that CPU.
+
+Tested on a copy of the 2021-01-09 pack: the job was run for all eight banks, banks 1, 5 and 6 from official
+sets, banks 0, 1, 3, 4 and 7 from the pack's own programs, bank 2 from the pack's own Custom file. Every
+Standard SH2 file came out byte for byte as in this project's released widescreen pack, the sum bytes apart.
+The Custom SH2 files of six banks were run in MAME against the released pack's
+([section 8](#8-the-widescreen-patch-for-an-official-game) has the numbers). No official sets of New Generation,
+JoJo's Venture 981202 and JoJo HFTF 990913 were at hand, so for those three only the road "without an official
+set" was run.
+
+### Job 3: back to Darksoft's own pack
+
+If you worked on a copy, your original pack is still Darksoft's own, and the simplest way back is to flash the
+original. To turn a changed pack back into his, copy his banks over it.
+
+**In the window:** tab **Darksoft pack**, part **Copy a bank from another pack** (scroll down). **Source pack
+folder:** your untouched original. **Target pack (a copy):** the pack you changed. **Bank:** "all eight banks"
+(or just one). Press Run once with the write box unticked: the report says for every bank how many bytes
+differ. Then tick **really write into the target pack** and press Run again.
+
+![Copying all eight banks back, dry run](img/cps3tool/03-copy-bank.png)
+
+**As a command:**
+
+```bash
+python3 tools/cps3table.py copy-bank "<original pack>" --pack "<the pack you changed>" --bank all --write
+```
+
+Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. Afterwards a second
+run without `--write` says "the bank holds it already" for every part: the pack is his again, byte for byte.
+[Section 9](#9-darksofts-own-versions-going-back-to-them-and-making-them-again) has more, including how to
+make his Standard SH2 file from an official set.
+
+Tested: after `--bank all --write` from the stock pack into a pack with rewritten banks, all eight banks of
+both program kinds and all four graphics SIMMs were identical to the stock pack.
+
+### Job 4: MiSTer files, widescreen, without the UltraBIOS region change
+
+A MiSTer runs the game with the official BIOS, and Darksoft's region change reads memory that only his BIOS
+fills. So this job starts from your official set and does not make his changes: the region stays where the
+official game reads it, and the core's "BIOS region" setting works as for the unpatched game. (Jotego's jtcps3
+core decrypts the program with the game's key, as MAME does, so it takes neither the Standard nor the Custom
+file of a pack, but the set in its original encrypted form. The tool writes that.)
+
+**In the window:** tab **MAME / MiSTer**, first part. **Set:** your set of the game. **Output folder:** any
+new folder. Tick **also write the MiSTer files**. Press **Run**.
+
+![The MAME / MiSTer tab after a run](img/cps3tool/04-mame-mister.png)
+
+**As a command:**
+
+```bash
+python3 tools/cps3table.py to-mame <your set>.zip --out <folder> --mister
+```
+
+In `<folder>/mister` you get `_Arcade/_CPS3 Widescreen/<game> (widescreen).mra`, `games/mame/<name>.zip` and a
+`README.txt`. Copy the two folders to the root of the MiSTer's SD card (`/media/fat`). The jtcps3 core must
+already be installed, and while it is in beta it needs `jtbeta.zip` in `games/mame`, as Jotego's own CPS3 MRAs
+do. Then set SCREEN MODE to WIDE in the game's service menu.
+
+- The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
+  that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
+- It works for New Generation, JoJo's Venture 981202, JoJo HFTF 990913 and 3rd Strike 990512 and 990608. Not
+  for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
+  4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
+  pack ([README, "MiSTer"](../README.md#mister)); they carry Darksoft's region change.
+
+Tested as far as it can be without a MiSTer: the tool assembles the MRA the way MiSTer does and checks that
+the result decrypts to the patched program and a valid BIOS, and the zip holds the same chips as the MAME set
+of job 5a, which was run. It has not been run on a MiSTer.
+
+### Job 5: MAME, widescreen, without the UltraBIOS region change
+
+MAME can run a CPS-3 game two ways, and "Custom SH2" can mean either. Pick the one you want.
+
+**5a. The normal MAME set** (MAME's machine for the game, with its real key: this is what plays the game).
+Same run as job 4, without the MiSTer box:
+
+```bash
+python3 tools/cps3table.py to-mame <your set>.zip --out <folder>
+```
+
+It writes `<folder>/mame/<MAME set>.zip` and prints the line that starts it, for example:
+
+```bash
+mame sfiii3nr1 -rompath "<folder>/mame" -nvram_directory "<folder>/mame/nvram"
+```
+
+Use that line as it is. The separate `nvram` folder matters: MAME keeps a copy of a CPS-3 game's program in
+`nvram/<set>` and boots from that copy from then on, so a folder shared with the unpatched game runs whichever
+of the two was there first. MAME will say the program chips have wrong checksums; that is expected. In the
+game: F2, SCREEN MODE, WIDE, save.
+
+**5b. The key-0 form, as a board with the security CPU runs it** (MAME's dead-cart machine, `sfiii2n`). This is
+for testing a Custom SH2 image, not for playing. You need a BIOS for a key-0 cart, from your own board
+(section 2). Two steps:
+
+```bash
+python3 tools/cps3table.py table <your set>.zip --widescreen --images --out wide
+```
+
+```bash
+python3 tools/cps3table.py mame wide/<name>-custom.bin --table wide/<name>-table.json --bios <key-0 BIOS file> --gfx <your set>.zip --out mametest
+```
+
+The second command prints the two MAME lines to run it, plain and with the audit
+([section 5](#5-test-it-in-mame)). In the window: the first is the tab **From an official set** with "Apply
+the widescreen patch" and "also write program images" ticked; the second is the second part of the tab
+**MAME / MiSTer**.
+
+![From an official set: recognized, widescreen ticked](img/cps3tool/01-set-recognized.png)
+
+![The key-0 test folder part](img/cps3tool/05-key0-test.png)
+
+Without Darksoft's changes the official program runs on his Custom SH2 UltraBIOS as it is, except Red Earth,
+which then stops at "NO CD-ROM DRIVE": add `--ultrabios` to the first command for Red Earth.
+
+Tested with MAME 0.289. 5a, 3rd Strike 990512 and 990608: with SCREEN MODE on NORMAL the set plays a scripted
+game picture for picture like the official set (20 of 20 pictures over 12,000 frames each); after SCREEN MODE
+was set to WIDE in the service menu the same game runs 495 pixels wide. 5b, 3rd Strike 990512, the two
+commands as written and Darksoft's Custom SH2 UltraBIOS: a 1P game of 12,000 frames, 425 million data reads
+checked against the table without a fault. The other games were not run through `to-mame` (no official sets of
+their patched revisions at hand).
+
+
 ## 1. The two forms of a CPS-3 program
 
 A CPS-3 board runs its program on an SH-2 CPU. There are two kinds of board in use today:
@@ -50,7 +311,11 @@ four chips per SIMM: byte k of chip n is byte 4k + n of the image.)
   by downloading the project (green "Code" button, "Download ZIP", on
   https://github.com/djanice1980/CPS3-widescreen) and unpacking it; they are in its `tools` folder. Or with
   git: `git clone https://github.com/djanice1980/CPS3-widescreen.git`. The commands below are run from the
-  unpacked project folder.
+  unpacked project folder. Keep the folder as it is: `--widescreen` reads the patch files in `patches`, next to
+  `tools`, and `to-mame` uses three more files of `tools` (`cps3sets.py`, `darksoft.py`, `darksoft_gfx.py`).
+- **Or the window version** instead of Python: the CPS3 Conversion Tool,
+  https://github.com/djanice1980/cps3-conversion-tool. It is the same tool as one program with a window and
+  the same commands, and writes the same files byte for byte.
 - **Only for section 5, MAME** (tested with 0.289; any recent official build has the debugger and Lua this
   uses).
   - Arch: `sudo pacman -S mame`. Debian / Ubuntu: `sudo apt install mame`. Fedora: `sudo dnf install mame`.

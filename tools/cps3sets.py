@@ -220,7 +220,10 @@ def hexrows(data, indent):
     return '\n'.join(indent + ' '.join(f'{b:02X}' for b in data[i:i + 8]) for i in range(0, len(data), 8))
 
 
-def mra_text(game, zip_name, bios_family, files, asm_md5):
+def mra_text(game, zip_name, bios_family, files, asm_md5, origin=None):
+    """origin: who made it and from what, for the comment at the top (default: export_sets.py from a pack)."""
+    if origin is None:
+        origin = f'tools/export_sets.py from a\n     Darksoft CPS-3 pack bank {game["bank"]} and your own BIOS'
     pre, mach = game['prefix'], MACHINES[game['machine']]
     lines = [f'        <part>\n{hexrows(header(game, bios_family, files), " " * 12)}\n        </part>',
              f'        <part name="{mame_bios_name(game)}" crc="{crc(files[mame_bios_name(game)])}"/>']
@@ -244,8 +247,7 @@ def mra_text(game, zip_name, bios_family, files, asm_md5):
     assert len(ee) == 128
     body = '\n'.join(lines)
     eerows = '\n'.join(' '.join(f'{b:02x}' for b in ee[i:i + 16]) for i in range(0, 128, 16))
-    return f'''<!-- Widescreen hack of {game["title"]} for Jotego's jtcps3 core, made by tools/export_sets.py from a
-     Darksoft CPS-3 pack bank {game["bank"]} and your own BIOS. Needs {zip_name} in games/mame. -->
+    return f'''<!-- Widescreen hack of {game["title"]} for Jotego's jtcps3 core, made by {origin}. Needs {zip_name} in games/mame. -->
 <misterromdescription>
     <about author="jotego" webpage="https://patreon.com/jotego" twitter="@topapate" source="https://jotego/jtcores"/>
     <rotation>horizontal</rotation>
