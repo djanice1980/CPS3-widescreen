@@ -493,6 +493,13 @@ region stays where the official game reads it. (The app's MAME and MiSTer output
 carries his change.) Tested in MAME with both 3rd Strike revisions: picture for picture like the official set
 with SCREEN MODE on NORMAL, 495 pixels wide on WIDE.
 
+`slots` makes a new pack with the game of your choice in each of the eight slots (banks): banks of a Darksoft
+pack, which is only read, and your own sets, each with the widescreen patch if you want it. `pack-list` says what
+each bank of a pack holds. `to-nos` writes the files of a [cps3-nos](https://github.com/herzmx/cps3-nos) kit
+(`NOS10` to `NOS60`) from a Darksoft pack: the same eight games in that kit's byte order. Its output is byte
+for byte what that project's own conversion script gives; I have no such kit, so it has not been written to
+one ([guide, job 6](docs/cps3table.md#job-6-choose-the-slot-of-each-game-and-files-for-a-cps3-nos-kit)).
+
 The guide opens with the five jobs people ask for, step by step and with pictures: a widescreen Darksoft pack
 for a Standard or a Custom SH2 board, back to Darksoft's own pack, MiSTer files, MAME sets
 ([docs/cps3table.md](docs/cps3table.md#common-jobs-step-by-step)). The same tool exists as one program with a

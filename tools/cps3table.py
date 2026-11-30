@@ -14,6 +14,10 @@ makes that table, and checks an existing one. It needs no play tracing and no em
     cps3table.py to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
     cps3table.py copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
     cps3table.py to-mame <set> --out DIR [--mister] [--bios SET]
+    cps3table.py pack-list <pack dir>
+    cps3table.py slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
+                       [--nos DIR] [--write]
+    cps3table.py to-nos <pack dir> --out DIR
     cps3table.py check <Standard image> <Custom image>
     cps3table.py check --pack <Darksoft pack dir> --bank <0-7>
 
@@ -109,6 +113,26 @@ reads it. --mister also writes <out>/mister with an MRA for Jotego's jtcps3 core
 (its patch needs a second program SIMM that the Red Earth machine lacks) and not for 4rd Strike; the project's
 app makes those from a Darksoft pack. It needs cps3sets.py, darksoft.py and darksoft_gfx.py next to this tool.
 
+"slots" makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack given
+with --pack is only read: the new folder starts as a copy of it (or, without --pack, as eight empty banks), and
+each "--slot N=SOURCE" then puts a game into slot N. SOURCE is "bank:K" (bank K of the pack: Standard SH2
+program, Custom SH2 program and graphics, byte for byte, as "copy-bank" does) or a set or plain image of yours
+(written as "to-darksoft" writes it, with Darksoft's changes and the sum bytes unless --no-ultrabios or
+--no-sums). "--widescreen 3,4" puts the widescreen patch into those slots (a slot named there and not with
+--slot is the pack's own bank), and each slot named must hold a program a patch fits; "--widescreen all" puts it
+into every slot where one fits. For a bank of the pack that means its Standard program is taken as it is
+(Darksoft's changes as the pack has them), patched and written again with a table of this tool. A pack with two
+files of one graphics SIMM (2021-04-02) gets every game's graphics in both. The sources, the patches and the
+pack's files are all checked before the new folder is made; an error after that says the folder is unfinished.
+"pack-list" says what each bank of a pack holds, as far as the tool can tell (Darksoft's own files by checksum,
+other programs by the widescreen patch that fits them or is in them).
+
+"to-nos" writes the files of a cps3-nos kit (github.com/herzmx/cps3-nos; NOS10 to NOS60) from a Darksoft pack:
+the same eight games in the same order, in that kit's byte order. Each program SIMM is written twice, as
+NOS10_Standard / NOS20_Standard and NOS10_Custom / NOS20_Custom; you write the pair that fits the CPU of the
+cartridge. "slots --nos DIR" does it for the pack it has just made. This follows that project's description
+of its files and was checked against its own conversion script; it has not been run on such a kit.
+
 "check" compares a Custom image with its Standard one (two raw files, or one bank of a Darksoft pack): it lists
 the instructions the program's own code flow reaches that the Custom image stores plain (a security cart would
 execute garbage there) and the halfwords it stores encrypted that are not instructions.
@@ -121,7 +145,9 @@ that also fails to explore cleanly from its start; and no table is proven until 
 Needs Python 3 with numpy, and the two files tools/sh2map.py and tools/cps3crypt.py next to this one.
 """
 import argparse
+import contextlib
 import hashlib
+import io
 import json
 import os
 import re
@@ -1260,8 +1286,9 @@ def cmd_to_darksoft(a):
         sys.exit('--bank is 0 to 7')
     say = lambda line: print('  ' + line)  # noqa: E731
     gfx = {}
-    if os.path.isfile(a.source) and not zipfile.is_zipfile(a.source):
-        stored = open(a.source, 'rb').read()
+    image = getattr(a, 'image', None)         # slots: a bank's program, handed over as bytes (source names it)
+    if image is not None or (os.path.isfile(a.source) and not zipfile.is_zipfile(a.source)):
+        stored = image if image is not None else open(a.source, 'rb').read()
         if len(stored) not in (0x800000, 0x1000000):
             sys.exit(f'{a.source}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)')
         print(f'{a.source}: taken as a plain (Standard SH2) program')
@@ -1323,6 +1350,386 @@ def cmd_to_darksoft(a):
         pack_gfx(a.pack, a.bank, a.gfx_variant, write=gfx)
     print(f'bank {a.bank} of {a.pack} written: Standard SH2 and Custom SH2 program files'
           + (f', {len(gfx)} graphics chips' if do_gfx else ', graphics left as they were'))
+
+
+# ---- a pack built slot by slot, and the files of a cps3-nos kit ---------------------------------------------------
+# What each of Darksoft's own Standard SH2 banks is: SHA-256 of the SIMM 1 program with the sum byte 067FEE07 set
+# to 00 (as in DARKSOFT_SIMM1) -> the game.
+BANK_NAMES = {
+    'e42487ce75185204db20c5630ffbcbcbf4c05158198acb4993a90bf386059774': 'Street Fighter III New Generation 970204',
+    'be0f6733c026086842fa253fa8730a23bc4688ecbe48fb206015f195b05d19b3': 'Red Earth / Warzard 961121',
+    '386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036': 'Street Fighter III 2nd Impact 970930',
+    'cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c': "JoJo's Venture 981202",
+    '6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504': "JoJo's Bizarre Adventure (HFTF) 990913",
+    '07bfbe444aaf3779559f8902919fe6828cca5eb7eb729eb8da24bad68762ca89': 'Street Fighter III 3rd Strike 990512',
+    '8e48fc68b93bf6141e8ea3e591b0067bfb9c3a4eaf3da9e35e406c76a9218fa6': 'Street Fighter III 3rd Strike, Makoto Fix',
+    '5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5': 'Street Fighter III 4rd Strike',
+}
+# The game a program is, by its title text, for a program that no checksum and no patch names (2nd Impact with
+# its Standard file corrected, above all: it has no patch). Looked for in the plain program in this order, the
+# first found is the one: 3rd Strike still holds 2nd Impact's title, and HFTF holds "VENTURE".
+BANK_MARKS = [(b'3rd STRIKE', 'Street Fighter III 3rd Strike'),
+              (b'STREET FIGHTER $ 2ND IMPACT', 'Street Fighter III 2nd Impact'),
+              (b'HERITAGE', "JoJo's Bizarre Adventure (HFTF)"),
+              (b'VENTURE', "JoJo's Venture"),
+              (b'NEW GENERATION', 'Street Fighter III New Generation')]
+
+
+def bank_name(std, patches):
+    """What the Standard SH2 program of a bank is, as far as this tool can tell: (text, a widescreen patch fits)."""
+    simm1 = bytearray(std[:SIMM])
+    if simm1 == b'\xff' * SIMM or not any(simm1):
+        return 'empty', False
+    simm1[SUM_BYTE] = 0
+    known = BANK_NAMES.get(hashlib.sha256(simm1).hexdigest())
+    fits = None
+    for _, label, runs in patches:
+        state, _ = patch_state(std, runs)
+        if state == 'applied':
+            return f'{label}, with the widescreen patch', False
+        if state == 'fits' and fits is None:
+            fits = label
+    if known:
+        return f"{known}, Darksoft's own file", fits is not None
+    if fits:
+        return fits, True
+    for mark, name in BANK_MARKS:
+        if mark in std:
+            return f'{name} (by its title text; not a version this tool knows by checksum)', False
+    return 'a program this tool has no name for', False
+
+
+def fit_state(plain, patches):
+    """('fits' | 'applied' | 'no', the label of that patch or None): the first patch that fits the plain program,
+    or that is in it already."""
+    for _, label, runs in patches:
+        state, _ = patch_state(plain, runs)
+        if state in ('fits', 'applied'):
+            return state, label
+    return 'no', None
+
+
+def slot_source(src, game, rev, ultrabios, patches):
+    """(what a set or plain image named with --slot is, its fit_state). Read before anything is written, so that a
+    source that cannot go in stops the run while the new pack is still unmade. The patch is judged as the write
+    judges it: on the program with Darksoft's changes made when they are asked for."""
+    if os.path.isfile(src) and not zipfile.is_zipfile(src):
+        size = os.path.getsize(src)
+        if size not in (SIMM, 2 * SIMM):
+            sys.exit(f'--slot: {src}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)')
+        stored, key, g = open(src, 'rb').read(), 'plain', game
+        text = 'a plain program image' + (f' of {GAMES[game][0]}' if game else '')
+    else:
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):     # its "chips:" line belongs to the write, not the plan
+                pre, stored = read_set(src, rev)
+        except SystemExit as e:
+            if e.code in (None, 0) or '--rev' not in str(e.code):
+                raise
+            sys.exit(f'{e.code}\nin slots, --rev is written N=TEXT for slot N (as --rev 3=990608)')
+        g = game or pre
+        if g not in GAMES:
+            sys.exit(f'--slot: {src}: chips named "{pre}": not a game this knows; say which with --game N=NAME '
+                     f'({", ".join(GAMES)})')
+        title, key = GAMES[g]
+        known = OFFICIAL.get(hashlib.sha256(stored).hexdigest())
+        text = f'{known}, the official program' if known else f'{title}, not an official program this knows by checksum'
+        if key is None or g == 'sfiii2':
+            return text + '; 2nd Impact has a wide screen setting of its own', ('no', None)
+    if ultrabios:
+        changes, _ = darksoft_changes(g, as_plain(stored, key))
+        stored = with_changes(stored, key, changes)
+    return text, fit_state(as_plain(stored, key), patches)
+
+
+def check_pack(pack):
+    """Stop unless every file of the pack is there and has its size: checked before anything is written."""
+    if not os.path.isdir(os.path.join(pack, 'SIMM 1-2')):
+        sys.exit(f'{pack}: not a Darksoft pack folder (it holds no "SIMM 1-2")')
+    for sub, stem, size in PACK_FILES:
+        d = os.path.join(pack, sub)
+        names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith(stem) and n.endswith('.bin'))
+        if not names:
+            sys.exit(f'{d}: no file {stem}*.bin; not a whole Darksoft pack')
+        if len(names) > 1 and not sub.startswith('SIMM 3-6'):
+            sys.exit(f'{d}: {len(names)} files {stem}*.bin ({", ".join(names)}); a program SIMM is one file')
+        for name in names:
+            got = os.path.getsize(os.path.join(d, name))
+            if got != size:
+                sys.exit(f'{os.path.join(d, name)}: {got} bytes; a Darksoft file of this SIMM is {size >> 20} MB')
+
+
+def patches_or_none(a):
+    folder = a.patches or PATCH_DIR
+    return load_patches(folder) if os.path.isdir(folder) else []
+
+
+def cmd_pack_list(a):
+    """What each bank of a Darksoft pack holds."""
+    patches = patches_or_none(a)
+    for bank in range(NBANK):
+        text, fits = bank_name(pack_program(a.pack, bank, 'Standard'), patches)
+        print(f'bank {bank}: {text}' + ('; a widescreen patch fits' if fits else ''))
+
+
+PACK_FILES = [(f'SIMM 1-2/{kind} SH2', f'SIMM{simm}_Jumper_{u}_{kind}SH2', NBANK * SIMM // 2)
+              for kind in ('Standard', 'Custom') for simm in (1, 2) for u in ('U9', 'U10')] \
+    + [('SIMM 3-6', f'SIMM{n}_Final', NBANK * 0x1000000) for n in (3, 4, 5, 6)]
+
+
+def new_pack(source, out):
+    """Make the pack folder `out`: a copy of the pack `source`, or with source None eight empty banks (FF)."""
+    for sub, stem, size in PACK_FILES:
+        os.makedirs(os.path.join(out, sub), exist_ok=True)
+        if source is None:
+            with open(os.path.join(out, sub, stem + '.bin'), 'wb') as f:
+                for _ in range(size // 0x100000):
+                    f.write(b'\xff' * 0x100000)
+            continue
+        d = os.path.join(source, sub)
+        names = sorted(n for n in (os.listdir(d) if os.path.isdir(d) else []) if n.startswith(stem) and n.endswith('.bin'))
+        if not names:
+            sys.exit(f'{d}: no file {stem}*.bin; not a whole Darksoft pack')
+        for name in names:
+            shutil.copyfile(os.path.join(d, name), os.path.join(out, sub, name))
+
+
+def gfx_variants(pack):
+    """The suffixes of the graphics SIMM that the pack has several files of (2021-04-02: _MakotoFIX and _reTHIRD of
+    SIMM 5), or [None] when every graphics SIMM is one file."""
+    d = os.path.join(pack, 'SIMM 3-6')
+    for n in (3, 4, 5, 6):
+        stem = f'SIMM{n}_Final'
+        fs = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.startswith(stem) and f.endswith('.bin'))
+        if len(fs) > 1:
+            return [f[len(stem):-4] for f in fs]
+    return [None]
+
+
+def slot_numbers(text, what):
+    """'all' or '0,3,5' -> the set of slot numbers."""
+    if text is None:
+        return set()
+    if text == 'all':
+        return set(range(NBANK))
+    out = set()
+    for part in text.split(','):
+        if not part.isdigit() or int(part) >= NBANK:
+            sys.exit(f'{what}: slot numbers 0 to 7 with commas between them, or "all" (got "{text}")')
+        out.add(int(part))
+    return out
+
+
+def cmd_slots(a):
+    """A new Darksoft pack with the game of your choice in each slot (bank): banks of a pack, and your own sets.
+
+    Everything that can stop the run is checked before the new pack is made: the sources, the patches asked for,
+    the pack's files and their sizes, and that --out and --nos are new or empty folders."""
+    plan, games = {}, {}
+    for item in a.slot or []:
+        n, eq, src = item.partition('=')
+        if not eq or not n.isdigit() or int(n) >= NBANK or not src:
+            sys.exit(f'--slot {item}: write it as N=SOURCE, N from 0 to 7, SOURCE a set, a plain image, or bank:K')
+        if int(n) in plan:
+            sys.exit(f'--slot {n} is given twice')
+        if src.startswith('bank:'):
+            k = src[5:]
+            if not k.isdigit() or int(k) >= NBANK:
+                sys.exit(f'--slot {item}: bank:K takes a bank number from 0 to 7')
+            if not a.pack:
+                sys.exit(f'--slot {item}: bank:K is a bank of the pack given with --pack, and there is none')
+            src = int(k)
+        elif not os.path.exists(src):
+            sys.exit(f'--slot {item}: {src} is not there')
+        plan[int(n)] = src
+    for item in a.game or []:
+        n, eq, g = item.partition('=')
+        if not eq or not n.isdigit() or int(n) not in plan or isinstance(plan[int(n)], int) or g not in GAMES:
+            sys.exit(f'--game {item}: write it as N=NAME for a slot given a set or a plain image with --slot '
+                     f'({", ".join(sorted(GAMES))})')
+        games[int(n)] = g
+    revs = {}
+    for item in a.rev or []:
+        n, eq, r = item.partition('=')
+        if not eq or not n.isdigit() or int(n) not in plan or isinstance(plan[int(n)], int) or not r:
+            sys.exit(f'--rev {item}: write it as N=TEXT for a slot given a set with --slot (TEXT: a part of the '
+                     'revision in the chip names, as with --rev of table)')
+        revs[int(n)] = r
+    wide_all = a.widescreen == 'all'
+    wide_slots = slot_numbers(a.widescreen, '--widescreen')
+    own = set()                             # slots that --widescreen alone names: the pack's own bank, patched
+    for n in sorted(wide_slots - set(plan)):
+        if a.pack:
+            plan[n] = n
+            own.add(n)
+        elif not wide_all:
+            sys.exit(f'--widescreen {n}: slot {n} takes nothing (no --slot {n}=..., and no --pack to keep its bank from)')
+    if not plan:
+        sys.exit('nothing to do: give at least one --slot N=SOURCE')
+    keep_gfx = slot_numbers(a.no_gfx, '--no-gfx')
+    if a.no_gfx == 'all':
+        keep_gfx = {n for n in keep_gfx if n in plan and not isinstance(plan[n], int)}
+    for n in sorted(keep_gfx):
+        if n not in plan or isinstance(plan[n], int):
+            sys.exit(f'--no-gfx {n}: slot {n} is not given a set or a plain image (a bank is copied with its graphics)')
+    if a.pack and not os.path.isdir(os.path.join(a.pack, 'SIMM 1-2')):
+        sys.exit(f'{a.pack}: not a Darksoft pack folder (it holds no "SIMM 1-2")')
+    if a.pack and os.path.realpath(a.pack) == os.path.realpath(a.out):
+        sys.exit('--out is the pack itself: the result is always a new folder, and the pack is only read')
+    for what, folder in (('--out', a.out), ('--nos', a.nos)):
+        if folder and os.path.exists(folder) and (not os.path.isdir(folder) or os.listdir(folder)):
+            sys.exit(f'{what} {folder} is there already and not empty: name a new folder, nothing is overwritten')
+    if a.nos and os.path.realpath(a.nos) == os.path.realpath(a.out):
+        sys.exit('--nos is the same folder as --out: the cps3-nos files go into a folder of their own')
+    if a.pack:
+        check_pack(a.pack)
+    patches = patches_or_none(a)
+    print('the new pack: ' + (f'a copy of {a.pack}' if a.pack else 'eight empty banks') + ', with')
+    for n in range(NBANK):
+        src = plan.get(n)
+        want = n in wide_slots
+        if src is None:
+            print(f'  slot {n}: ' + ('as the pack has it' if a.pack else 'empty'))
+            continue
+        if isinstance(src, int):
+            std = pack_program(a.pack, src, 'Standard')
+            text, _ = bank_name(std, patches)
+            state, _ = fit_state(std, patches)
+            line = f'  slot {n}: bank {src} of the pack ({text})'
+        else:
+            text, (state, label) = slot_source(src, games.get(n), revs.get(n), a.ultrabios, patches)
+            line = f'  slot {n}: {src} ({text}' + (f'; the patch for {label} fits' if state == 'fits' else '') + ')'
+        note = ''
+        if want and state == 'fits':
+            line += ', with the widescreen patch put in'
+        elif want:
+            wide_slots.discard(n)
+            if state == 'applied':
+                note = '; the widescreen patch is in it already'
+            elif wide_all:
+                note = '; no widescreen patch fits it'
+            else:
+                sys.exit(f'{line.strip()}\n--widescreen {n}: no widescreen patch fits that program; nothing written')
+            line += note
+        if n in own and n not in wide_slots:            # the pack's own bank, and nothing to put into it
+            print(f'  slot {n}: as the pack has it ({text}){note}')
+            del plan[n]
+            continue
+        print(line + ('; its graphics left as the pack has them (--no-gfx)' if n in keep_gfx else ''))
+    if not plan:
+        sys.exit('nothing to do: no slot changes')
+    if not a.write:
+        print(f'nothing written (no --write). With --write, {a.out} is made'
+              + (f', and the cps3-nos files in {a.nos}' if a.nos else '') + '.')
+        return
+    new_pack(a.pack, a.out)
+    print(f'{a.out}: ' + ('the pack copied' if a.pack else 'an empty pack made'))
+    try:
+        write_slots(a, plan, games, revs, wide_slots, keep_gfx)
+    except SystemExit as e:
+        if e.code in (None, 0):
+            raise
+        sys.exit(f'{e.code}\n{a.out}: left unfinished by the error above; delete that folder before the next try '
+                 '(the pack you started from is only read)')
+    print(f'{a.out}: done. Its banks now:')
+    cmd_pack_list(argparse.Namespace(pack=a.out, patches=a.patches))
+    if a.nos:
+        try:
+            cmd_to_nos(argparse.Namespace(pack=a.out, out=a.nos))
+        except SystemExit as e:
+            if e.code in (None, 0):
+                raise
+            sys.exit(f'{e.code}\n{a.nos}: the cps3-nos files are unfinished; delete that folder and run to-nos on '
+                     f'{a.out} (the new pack itself is complete)')
+
+
+def write_slots(a, plan, games, revs, wide_slots, keep_gfx):
+    """The writing part of slots: each planned slot into the new pack a.out."""
+    variants = [a.gfx_variant] if a.gfx_variant is not None else gfx_variants(a.out)
+    common = dict(pack=a.out, sums=a.sums, simm1=a.simm1, gfx=None, write=True,
+                  entry=None, code=None, data=None, patches=a.patches)
+    for n in sorted(plan):
+        src = plan[n]
+        print(f'== slot {n}')
+        if isinstance(src, int):
+            if src != n:
+                for v in variants:
+                    cmd_copy_bank(argparse.Namespace(source=a.pack, pack=a.out, bank=str(src), to_bank=n, no_gfx=False,
+                                                     gfx_variant=v, to_gfx_variant=None, write=True))
+            elif n not in wide_slots:
+                print(f'bank {n} is the pack\'s own already: nothing to do')
+            if n in wide_slots:
+                # a bank of a pack is taken as it is: Darksoft's changes are in it or not, as the pack has them
+                print("a bank of a pack is taken as it is (Darksoft's changes as the pack has them): only the "
+                      'widescreen patch and the sum bytes change')
+                cmd_to_darksoft(argparse.Namespace(source=f'bank {src} of the pack',
+                                                   image=pack_program(a.pack, src, 'Standard'), bank=n, game=None, rev=None,
+                                                   no_gfx=True, ultrabios=None, gfx_variant=variants[0],
+                                                   widescreen=True, **common))
+        else:
+            cmd_to_darksoft(argparse.Namespace(source=src, bank=n, game=games.get(n), rev=revs.get(n), no_gfx=n in keep_gfx,
+                                               ultrabios=a.ultrabios, gfx_variant=variants[0],
+                                               widescreen=n in wide_slots, **common))
+            if n not in keep_gfx and len(variants) > 1:
+                gfx = pack_gfx(a.out, n, variants[0])       # the pack's other graphics file of that SIMM: the same game
+                for v in variants[1:]:
+                    pack_gfx(a.out, n, v, write=gfx)
+                print(f'bank {n}: the same graphics written into the pack\'s other file(s) of that SIMM ('
+                      + ', '.join(v or 'no suffix' for v in variants[1:]) + ')')
+
+
+def nos_files(pack):
+    """[(file name, what it is, a function that yields the file in parts)]: the cps3-nos files of a pack.
+
+    A cps3-nos kit (github.com/herzmx/cps3-nos) holds eight games as a Darksoft kit does, in files that are the
+    SIMMs' contents in plain order, game after game: NOS10 and NOS20 are the two program SIMMs (8 MB per game, the
+    bytes as the CPU reads them), NOS30 to NOS60 the graphics SIMMs (16 MB per game, as on the game's CD). A
+    Darksoft program file pair holds the same words split into two 16-bit halves (U9, U10) with the bytes swapped;
+    a Darksoft graphics file holds each game's four 4 MB quarters in reverse order with the bytes swapped."""
+    out = []
+    for kind in ('Standard', 'Custom'):
+        for simm in (1, 2):
+            out.append((f'NOS{simm}0_{kind}', f'program SIMM {simm}, {kind} SH2',
+                        lambda kind=kind, simm=simm: (pack_program(pack, bank, kind)[(simm - 1) * SIMM:simm * SIMM]
+                                                      for bank in range(NBANK))))
+    d = os.path.join(pack, 'SIMM 3-6')
+    for n in (3, 4, 5, 6):
+        stem = f'SIMM{n}_Final'
+        fs = sorted(f for f in (os.listdir(d) if os.path.isdir(d) else []) if f.startswith(stem) and f.endswith('.bin'))
+        if not fs:
+            sys.exit(f'{d}: no file {stem}*.bin')
+        for name in fs:
+            def parts(path=os.path.join(d, name)):
+                mm = np.memmap(path, dtype=np.uint8, mode='r')
+                if len(mm) != NBANK * 0x1000000:
+                    sys.exit(f'{path}: not a Darksoft graphics file (128 MB)')
+                for bank in range(NBANK):
+                    blk = np.asarray(mm[bank * 0x1000000:(bank + 1) * 0x1000000])
+                    yield blk.reshape(4, 0x400000)[::-1].reshape(-1, 2)[:, ::-1].tobytes()
+            out.append((f'NOS{n}0{name[len(stem):-4]}', f'graphics SIMM {n}, from {name}', parts))
+    return out
+
+
+def cmd_to_nos(a):
+    """The files a cps3-nos kit is written with (NOS10 to NOS60), from a Darksoft pack."""
+    check_pack(a.pack)                      # every file there with its size, before any NOS file is begun
+    files = nos_files(a.pack)
+    there = [name for name, _, _ in files if os.path.exists(os.path.join(a.out, name))]
+    if there:
+        sys.exit(f'{a.out} holds {", ".join(there)} already: name another folder, nothing is overwritten')
+    os.makedirs(a.out, exist_ok=True)
+    print(f'cps3-nos files of {a.pack}: its eight banks as the kit\'s eight games, in the same order')
+    for name, what, parts in files:
+        size = 0
+        h = hashlib.sha256()
+        with open(os.path.join(a.out, name), 'wb') as f:
+            for part in parts():
+                f.write(part)
+                h.update(part)
+                size += len(part)
+        print(f'  {name}: {what}, {size // 0x100000} MB, sha256 {h.hexdigest()[:16]}')
+    print(f'written: {len(files)} files in {a.out}. Of the program files write the Standard ones or the Custom ones, '
+          'by the CPU of the cartridge, as with a Darksoft pack.')
 
 
 def wide(parser, apply=True):
@@ -1433,6 +1840,40 @@ def main(argv=None):
     tm.add_argument('--mister', action='store_true', help='also write the MiSTer files (MRA and zip)')
     wide(tm, apply=False)
     tm.set_defaults(func=cmd_to_mame)
+    pl = sub.add_parser('pack-list', help='say what each bank of a Darksoft pack holds')
+    pl.add_argument('pack', help='the folder that holds "SIMM 1-2" and "SIMM 3-6"')
+    wide(pl, apply=False)
+    pl.set_defaults(func=cmd_pack_list)
+    sl = sub.add_parser('slots', help='a new Darksoft pack with the game of your choice in each slot')
+    sl.add_argument('--out', required=True, help='the pack folder to make: a new or empty folder')
+    sl.add_argument('--pack', help='the pack to start from (only read); without it, eight empty banks')
+    sl.add_argument('--slot', action='append', metavar='N=SOURCE',
+                    help='what goes into slot N (0 to 7): bank:K for bank K of --pack, or a set or plain image; '
+                         'may be given up to eight times')
+    sl.add_argument('--widescreen', metavar='N,N|all',
+                    help='the slots to put the widescreen patch into; a slot named here and not with --slot is the '
+                         'pack\'s own bank; a number named must have a patch that fits, "all" takes the slots where '
+                         'one does')
+    sl.add_argument('--game', action='append', metavar='N=NAME',
+                    help='the game of slot N, for a plain image (or a set with chips this tool does not name)')
+    sl.add_argument('--rev', action='append', metavar='N=TEXT',
+                    help='for a set of slot N that holds several revisions: which one (a part of its chip names)')
+    sl.add_argument('--no-gfx', metavar='N,N|all',
+                    help='the slots given a set or image whose graphics stay as the new pack has them')
+    sl.add_argument('--ultrabios', action=argparse.BooleanOptionalAction, default=True,
+                    help='make Darksoft\'s changes for his BIOS in the sets written; on unless --no-ultrabios')
+    sl.add_argument('--sums', action=argparse.BooleanOptionalAction, default=True,
+                    help='the sum bytes of the SIMM check for the sets written; on unless --no-sums')
+    sl.add_argument('--simm1', choices=['table', 'darksoft'], default='table')
+    sl.add_argument('--gfx-variant', help='work on this graphics file only, when the pack has several of a SIMM')
+    sl.add_argument('--nos', metavar='DIR', help='also write the cps3-nos files of the new pack into DIR')
+    sl.add_argument('--write', action='store_true', help='really make the pack (without it: only the plan)')
+    wide(sl, apply=False)
+    sl.set_defaults(func=cmd_slots)
+    tn = sub.add_parser('to-nos', help='the files of a cps3-nos kit (NOS10 to NOS60) from a Darksoft pack')
+    tn.add_argument('pack', help='the folder that holds "SIMM 1-2" and "SIMM 3-6"')
+    tn.add_argument('--out', required=True, help='the folder to write the NOS files into')
+    tn.set_defaults(func=cmd_to_nos)
     a = ap.parse_args(argv)
     a.func(a)
 

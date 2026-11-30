@@ -22,7 +22,7 @@ sets).
 
 ## Common jobs, step by step
 
-Five jobs people ask for, each shown two ways that do the same thing:
+Six jobs people ask for, each shown two ways that do the same thing:
 
 - **in the window version**, the CPS3 Conversion Tool: get it from
   https://github.com/djanice1980/cps3-conversion-tool/releases/latest (ready-made for Linux and Windows; its
@@ -293,6 +293,99 @@ was set to WIDE in the service menu the same game runs 495 pixels wide. 5b, 3rd 
 commands as written and Darksoft's Custom SH2 UltraBIOS: a 1P game of 12,000 frames, 425 million data reads
 checked against the table without a fault. The other games were not run through `to-mame` (no official sets of
 their patched revisions at hand).
+
+### Job 6: choose the slot of each game, and files for a cps3-nos kit
+
+A Darksoft kit holds eight games, one per bank; here I call a bank a **slot**. This job makes a new pack with
+the game you want in each slot. The games come from a Darksoft pack, from your own sets, or both. Each slot is
+a whole bank of the same address space, so a program and its graphics are the same bytes in whichever slot
+they sit.
+
+The result is always a **new pack folder**. The pack you start from is only read, so this job needs no copy
+of it.
+
+**In the window:**
+
+1. Open the tab **Slots**.
+2. **Pack to start from (only read):** choose a pack folder, or leave it empty to start with eight empty slots.
+   The widescreen pack the CPS3 Widescreen app makes is a good start: its banks already have the patch and the
+   fixes.
+3. **Your own sets:** press **Add a set...** for each set you want to use. Each line says what the tool
+   recognizes the set as.
+4. For each of **Slot 0** to **Slot 7** pick what goes in: "as the pack has it", one of the pack's banks, or
+   one of your sets. Tick **widescreen** where you want the patch put in; the box can be ticked when a patch
+   fits what you picked, and on "as the pack has it" when a patch fits that slot's own bank.
+5. Leave **Darksoft's changes for his BIOS** and the **sum bytes** ticked, as in job 1.
+6. **New pack folder:** a new or empty folder.
+7. Press **Show the plan** to read what will be done, then **Make the pack**. The report ends with a list of
+   what each bank of the new pack holds.
+
+![The Slots tab after a run](img/cps3tool/06-slots.png)
+
+**As a command.** `bank:K` is bank K of the pack given with `--pack`; anything else is a set or a plain
+image of yours. This example moves 3rd Strike into slot 0, puts your own JoJo sets with widescreen into slots
+3 and 4, and leaves the other slots as the pack has them. First without `--write`, to read the plan:
+
+```bash
+python3 tools/cps3table.py slots --pack "<your pack>" --out "<new pack folder>" --slot 0=bank:5 --slot 3=jojo.zip --slot 4=jojoba.zip --widescreen 3,4
+```
+
+```bash
+python3 tools/cps3table.py slots --pack "<your pack>" --out "<new pack folder>" --slot 0=bank:5 --slot 3=jojo.zip --slot 4=jojoba.zip --widescreen 3,4 --write
+```
+
+What each kind of source gives:
+
+- **A bank of the pack** is copied as it is: the Standard SH2 program, the Custom SH2 program and the
+  graphics, byte for byte.
+- **A bank of the pack with widescreen:** the bank is copied, then its Standard SH2 program gets the patch
+  and both program files are written again, the Custom SH2 one with this tool's table. Nothing else in the
+  program changes: Darksoft's changes are in it or not, as the pack has them.
+- **A set of yours** is written as in job 1: with Darksoft's changes for his BIOS and the sum bytes, and with
+  the patch when you asked for it. A merged set that holds several revisions of a game needs
+  `--rev N=TEXT` for its slot N, for example `--rev 3=990608`; the tool names the revisions it finds.
+
+`--widescreen 4` with no `--slot 4` puts the patch into the pack's own bank 4. Each slot named after
+`--widescreen` must hold a program a patch fits, or the tool stops and says which; `--widescreen all` takes
+every slot where one fits and names the others. The sets, the patches and the pack's files are all checked
+before the new folder is made, so a mistake stops the run with nothing written. If a write fails after that
+(a full disk, for example), the tool says the new folder is unfinished; delete it and run again.
+
+To see what a pack holds:
+
+```bash
+python3 tools/cps3table.py pack-list "<pack folder>"
+```
+
+**Files for a cps3-nos kit.** [cps3-nos](https://github.com/herzmx/cps3-nos) is another eight-game SIMM set. It
+is written with the files `NOS10` to `NOS60`, which hold the same eight games in another byte order. The tool
+writes them from any Darksoft pack; in the window that is the tick **also write the cps3-nos files** on the
+Slots tab, or the part **cps3-nos files from a pack** below it.
+
+```bash
+python3 tools/cps3table.py to-nos "<pack folder>" --out "<folder for the NOS files>"
+```
+
+or, in the same run that makes the pack, add `--nos "<folder for the NOS files>"` to the `slots` command.
+
+It writes `NOS10_Standard` and `NOS20_Standard`, `NOS10_Custom` and `NOS20_Custom` (the two program SIMMs,
+64 MB each), and `NOS30` to `NOS60` (the graphics SIMMs, 128 MB each). Of the program files you write the
+Standard pair or the Custom pair, by the CPU of the cartridge, as with a Darksoft pack. How the files get
+onto the kit is in that project's README.
+
+Tested: a pack was made from the 2021-01-09 pack with three banks moved to other slots and one kept in its
+slot, all four with widescreen put in, two official sets written with widescreen, and two slots left alone. The untouched slots are byte for byte
+the source pack's. The moved banks' Standard SH2 programs are, the sum bytes apart, the ones of this
+project's widescreen pack, with the graphics of the bank they came from, and `check` finds no instruction
+stored plain in their Custom SH2 programs. The two sets came out as job 1 writes them. A bank patched in its
+own slot by `--widescreen` alone changes only that bank's programs; the other banks and all graphics stay
+byte for byte the source pack's. The NOS files of that
+pack are byte for byte what the cps3-nos project's own conversion script gives for the same pack. The same on
+the 2021-04-02 pack, which has two files of graphics SIMM 5 (Makoto Fix and reTHIRD): a moved bank keeps the
+graphics of each file, a set gets the same graphics in both, and each file gives its own NOS file
+(`NOS50_MakotoFIX`, `NOS50_reTHIRD`). **None of
+this has run on a real board, and the NOS files have not been written to a cps3-nos kit:** I do not have
+one.
 
 
 ## 1. The two forms of a CPS-3 program
