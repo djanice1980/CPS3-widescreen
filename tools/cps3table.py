@@ -55,10 +55,9 @@ table, the images and the bank are those of the widescreen game. A patch fits wh
 place the patch changes, exactly the bytes the patch was made against; that is checked first, and nothing is
 written when it does not. The patches are the files in ../patches next to this tool (--patches DIR for another
 place); they exist for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture 981202 and 990128,
-JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its own and
-needs none). The patch
-says which of its bytes are instructions; those are taken as they are, the rest of it as data, and the game
-around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself
+JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608 (2nd Impact has a wide screen setting of its
+own and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest
+of it as data, and the game around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself
 does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has one, cannot run them.
 
 "convert" is for any program, a patched game or software of your own, as a raw image (the bytes from 06000000 on
@@ -173,8 +172,9 @@ REVISION = {
                   (0x0601F50A, 0x2008, 0x3000)]],
     # 3rd Strike 990512: dots in the date string and one data halfword (what the last is for is not known)
     'sfiii3': [[(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]],
-    # JoJo HFTF 990927: an asterisk in the title string
-    'jojoba': [[(0x061C9D5E, 0x2020, 0x202A)]],
+    # JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword of
+    # the same string, which sits 0x4C lower there
+    'jojoba': [[(0x061C9D5E, 0x2020, 0x202A)], [(0x061C9D12, 0x2020, 0x202A)]],
 }
 REVISION['warzard'] = REVISION['redearth']
 CART_ID = b'33S-1'                 # every bank of his pack calls itself CAP-33S-1, as his BIOS does
@@ -284,6 +284,7 @@ OFFICIAL = {
     'dcb6a22d7c9f0b1d7eedf404781206478570dcc8ae30d09e64ae1eb6380b3e12': 'Red Earth / Warzard 961121',
     '7e5bea9b42534bdfdfabc9fefb8037c07323d82351efa83f8de978327586ee8f': "JoJo's Venture 990128",
     '14551eb0853bc92db2888a649770308083cc071241bb135aa7316f96283aac46': "JoJo's Bizarre Adventure (HFTF) 990927",
+    'f4388814c3c979cbcd0faafd540556062e805b42f60f70b77f7f04c78626a756': "JoJo's Bizarre Adventure (HFTF) 991015",
     '127ea590b588006b79cc787fb9cc1a4af9d6944bf2720fc518570a3001d52a87': 'Street Fighter III 2nd Impact 970930',
 }
 PATCH_DIR = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), 'patches')
@@ -296,6 +297,7 @@ WIDESCREEN = [
     ('jojos-venture-990128', "JoJo's Venture 990128"),
     ('bank4-jojos-bizarre-adventure', "JoJo's Bizarre Adventure (HFTF) 990913"),
     ('jojos-bizarre-adventure-990927', "JoJo's Bizarre Adventure (HFTF) 990927"),
+    ('jojos-bizarre-adventure-991015', "JoJo's Bizarre Adventure (HFTF) 991015"),
     ('bank5-sfiii-3rd-strike', 'Street Fighter III 3rd Strike 990512'),
     ('bank6-sfiii-makoto-fix', 'Street Fighter III 3rd Strike 990608 (and Makoto Fix)'),
     ('bank7-sfiii-4rd-strike', 'Street Fighter III 4rd Strike'),
@@ -1047,6 +1049,9 @@ MAME_SETS = {
     'jojos-bizarre-adventure-990927': dict(mame='jojobanr1', key='jojoba', eeprom='jojobanr2', id='jojobanr1wo',
                                            year=1999, buttons='BUTTONS_JOJO',
                                            title="JoJo's Bizarre Adventure: Heritage for the Future (990927)"),
+    'jojos-bizarre-adventure-991015': dict(mame='jojoban', key='jojoba', eeprom='jojobanr2', id='jojobanwo',
+                                           year=1999, buttons='BUTTONS_JOJO',
+                                           title="JoJo's Bizarre Adventure: Heritage for the Future (991015)"),
     'bank5-sfiii-3rd-strike': dict(mame='sfiii3nr1', key='sfiii3', eeprom='sfiii3nr1', id='sfiii3wo', year=1999,
                                    title='Street Fighter III 3rd Strike: Fight for the Future', buttons='BUTTONS6'),
     'bank6-sfiii-makoto-fix': dict(mame='sfiii3n', key='sfiii3', eeprom='sfiii3n', id='sfiii3nwo', year=1999,

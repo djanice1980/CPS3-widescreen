@@ -43,10 +43,11 @@ patched and stored the way a security cart needs it. This is new in v1.5.0, was 
 never run on a board: see [JoJo on a Custom SH2 board](#jojo-on-a-custom-sh2-board).
 
 **Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold JoJo's Venture 981202 and JoJo HFTF
-990913. There are widescreen patches for JoJo's Venture 990128 (the last revision) and JoJo HFTF 990927 as well.
+990913. There are widescreen patches for JoJo's Venture 990128 (the last revision) and for JoJo HFTF 990927 and
+991015 (the last revision) as well.
 The app does not use them, since the pack does not hold those programs; the conversion tool puts either one
 into a bank from your own set, with widescreen and everything else (`to-darksoft <your set>.zip --bank 3
---widescreen`; [guide](docs/cps3table.md#common-jobs-step-by-step)). There is no patch for HFTF 991015.
+--widescreen`; [guide](docs/cps3table.md#common-jobs-step-by-step)).
 [How they were made and tested](#the-newer-jojo-revisions).
 
 What widescreen does:
@@ -816,6 +817,26 @@ bit set the JoJo BIOS starts the game.
   game over a scripted 1P and 2P game.
 - SCREEN MODE sets to WIDE in the Japanese service menu and is saved; the same games and the ten test-menu
   scripts then run 495 pixels wide.
+
+**JoJo HFTF 991015 (new in v1.6.2),** the last revision of the game, was done the same way, mapped from 990927
+(`tools/build_jojoba.py jojoba1015`). The code the patch touches sits 0x4C lower than in 990927 from the text
+routines on; the camera task and the RAM variables are where they were (the camera position has 654 pointer
+pairs between the two programs). Darksoft made no version of this revision, so his changes for his BIOS are
+made in it by the rules read off his 990927 file: the one literal that reads the region from the BIOS
+(061B7B90) points at his RAM byte, the cart ID becomes CAP-33S-1, and the title string gets his asterisk
+(061C9D12).
+
+- Dead-cart machine with Darksoft's Custom SH2 UltraBIOS, as a Custom SH2 image with those changes: with SCREEN
+  MODE on NORMAL, 40 of 40 pictures identical to the unpatched revision over the 1P and the 2P script of 40,000
+  frames; the unpatched game never touches the ROM stretch and the RAM the patch uses (only the BIOS memory
+  test goes over that RAM); WIDE sets in the test menu and is saved, and the two scripts and the ten test-menu
+  scripts run 495 pixels wide. Over 11 billion data reads were checked against the instruction table over the
+  18 runs, and no halfword was executed that the table does not call an instruction.
+- MAME's ordinary machine (set `jojoba`: Europe, NO CD), with that set's own NO CD BIOS chip, so no test copy
+  of a BIOS was needed here: with SCREEN MODE on NORMAL the widescreen set is picture for picture the official
+  program, 84 of 84 over a scripted 1P and 2P game. WIDE sets in the service menu and is saved; the two games,
+  the attract loop and the ten test-menu scripts run 495 pixels wide, with the black side strips on the same
+  screens as in the other revisions.
 
 Not tested: a real board.
 

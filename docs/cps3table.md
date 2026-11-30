@@ -55,13 +55,17 @@ A widescreen patch fits one revision only. If your set is another revision, the 
 writes nothing; use the bank's own program instead (job 1, "without an official set").
 
 **Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
-are widescreen patches for two newer ones as well, so you can put a newer revision into the bank instead, from
+are widescreen patches for three newer ones as well, so you can put a newer revision into the bank instead, from
 your own set, with the same command as any other game:
 
 | Bank | Game | Newer revision | Your MAME NO CD set | Note |
 |---|---|---|---|---|
 | 3 | JoJo's Venture | 990128, the last one | `jojon` | |
-| 4 | JoJo's Bizarre Adventure (HFTF) | 990927 | `jojobanr1` | not the last one: there is a 991015 (`jojoban`), for which there is no patch yet |
+| 4 | JoJo's Bizarre Adventure (HFTF) | 990927 | `jojobanr1` | |
+| 4 | JoJo's Bizarre Adventure (HFTF) | 991015, the last one | `jojoban` (Japan) or `jojoba` (Europe): the same game chips | Darksoft made no version of this revision; his changes are made in it by the same rules as in 990927 |
+
+The chips of all three HFTF revisions have the same file names. `identify` (window: the lines under the
+loaded set) says which revision a set holds.
 
 The 990913 revision of HFTF that the pack holds can jump to address 0 in a long two-player game (it does so
 without any patch too; [README](../README.md#status-and-known-issues)).
@@ -227,7 +231,7 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 
 - The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
   that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
-- It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913 and 990927, and 3rd Strike
+- It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913, 990927 and 991015, and 3rd Strike
   990512 and 990608. Not
   for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
   4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
@@ -543,7 +547,8 @@ Two things are done the way Darksoft does them, unless you turn them off:
 - **His changes to the program** (`--no-ultrabios` turns them off). They were read off his own files: the
   region is read from the RAM byte his BIOS menu sets, and in 3rd Strike the no-CD flag from its RAM byte; the
   cart ID becomes `CAP-33S-1`; for Red Earth 961121 the CD-drive check is taken out; two cosmetic text changes
-  of his are made in 3rd Strike 990512 and JoJo HFTF 990927. The command prints each change with its address.
+  of his are made in 3rd Strike 990512 and JoJo HFTF 990927 (and the same one in HFTF 991015, a revision he made
+  no version of). The command prints each change with its address.
   For New Generation and JoJo's Venture the region change is made by the same rule as in their sister games;
   there was no official set and Darksoft file of the same revision to check it against.
 - **The sum bytes** (`--no-sums` turns them off). The test menu's SIMM check compares the byte sum of each SIMM
@@ -603,7 +608,7 @@ python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>
 What to know:
 
 - **Which games.** There is a patch for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture
-  981202 and 990128, JoJo HFTF 990913 and 990927, 3rd Strike 990512 and 3rd Strike 990608 (the base of Makoto
+  981202 and 990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 3rd Strike 990608 (the base of Makoto
   Fix), and one for the
   hack 4rd Strike. 2nd Impact needs none: it has a wide screen setting of its own in its test menu. A patch is
   made for one revision. For a revision without a patch (JoJo HFTF 991015, say) the tool says that none fits,
