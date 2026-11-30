@@ -8,16 +8,18 @@ makes that table, and checks an existing one. It needs no play tracing and no em
 
     cps3table.py identify <set or plain image> [--game NAME] [--rev TEXT] [--ultrabios]
     cps3table.py table <set> [--game NAME] [--rev TEXT] [--out DIR] [--images] [--ultrabios] [--widescreen]
+                       [--makoto-fix]
     cps3table.py convert <image> --to custom|standard [--out DIR] [--name NAME]
     cps3table.py mame <Custom image> --table <name>-table.json --bios <key-0 BIOS> [--gfx SET] --out DIR
     cps3table.py from-darksoft <pack dir> --bank N --out DIR [--game NAME]
-    cps3table.py to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
+    cps3table.py to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--makoto-fix]
+                             [--write]
     cps3table.py copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
     cps3table.py to-mame <set or pack dir> --out DIR [--bank N] [--gfx-variant TEXT] [--format mame|mister|both]
-                         [--mister] [--bios SET]
+                         [--mister] [--bios SET] [--makoto-fix]
     cps3table.py pack-list <pack dir>
     cps3table.py slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
-                       [--nos DIR] [--write]
+                       [--makoto-fix N,N|all] [--nos DIR] [--write]
     cps3table.py to-nos <pack dir> --out DIR
     cps3table.py check <Standard image> <Custom image>
     cps3table.py check --pack <Darksoft pack dir> --bank <0-7>
@@ -64,6 +66,14 @@ JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 990608 (2nd Impact ha
 own and needs none). The patch says which of its bytes are instructions; those are taken as they are, the rest
 of it as data, and the game around it is analyzed as always. Red Earth's patch keeps its code in SIMM 2 (06F00000 on), which the game itself
 does not have: its images come out two SIMMs long, and MAME's Red Earth machine, which has one, cannot run them.
+
+--makoto-fix (in "table", "to-darksoft" and "to-mame"; "slots --makoto-fix N,N|all") puts in Darksoft's fix of
+the Ken vs Makoto reset of 3rd Strike 990512: the game resets when Ken's neutral throw KOs Makoto. Capcom fixed
+it in 990608, which also changed the game's balance, so tournaments play 990512. His fix, read off his UniCD
+images, is one halfword of data (0638FC62: 000A -> 000B) and two dots in the date the game shows (99.05.12), so
+the fixed program can be told apart. It goes into 990512 only, with or without the widescreen patch, and the
+tool stops when the program is not that one. "identify", "pack-list" and the others say when it fits or is in.
+Darksoft's own UltraSIMM bank 6 ("Makoto Fix") is 990608, not this fix.
 
 "convert" is for any program, a patched game or software of your own, as a raw image (the bytes from 06000000 on
 as the CPU sees them, 8 or 16 MB). A standard SH-2 runs the plain program and needs no table; only the security
@@ -128,7 +138,9 @@ program, Custom SH2 program and graphics, byte for byte, as "copy-bank" does) or
 --no-sums). "--widescreen 3,4" puts the widescreen patch into those slots (a slot named there and not with
 --slot is the pack's own bank), and each slot named must hold a program a patch fits; "--widescreen all" puts it
 into every slot where one fits. For a bank of the pack that means its Standard program is taken as it is
-(Darksoft's changes as the pack has them), patched and written again with a table of this tool. A pack with two
+(Darksoft's changes as the pack has them), patched and written again with a table of this tool. "--makoto-fix 6"
+works the same way for the Makoto fix (above): each slot named must hold 3rd Strike 990512, and "all" takes the
+slots that do. A pack with two
 files of one graphics SIMM (2021-04-02) gets every game's graphics in both. The sources, the patches and the
 pack's files are all checked before the new folder is made; an error after that says the folder is unfinished.
 "pack-list" says what each bank of a pack holds, as far as the tool can tell (Darksoft's own files by checksum,
@@ -194,6 +206,13 @@ LITERALS = {'sfiii': {0x0001FECB: REGION_RAM}, 'sfiii2': {0x0001FECB: REGION_RAM
             'sfiii3': {0x0001FECB: REGION_RAM, 0x0001FECC: NOCD_RAM},
             'jojo': {0x0001FECB: REGION_RAM}, 'jojoba': {0x0001FECB: REGION_RAM},
             'redearth': {0x0001FEDB: REGION_RAM}, 'warzard': {0x0001FEDB: REGION_RAM}}
+# Darksoft's fix of the Ken vs Makoto reset in 3rd Strike 990512 (the game resets when Ken's neutral throw KOs
+# Makoto; Capcom fixed it in 990608, which also changed the game's balance, so tournaments keep 990512). His notes
+# to the UniCD image "..._Unmodified_MakotoFix" (S1, 2019) call it a one-byte fix with two dots added to the date the
+# game shows (99.05.12) so the fixed program can be told apart; the same three halfwords are in bank 5 of his
+# UltraSIMM packs (2021-01-09 and 2021-04-02), which is 990512. His Standard and Custom images hold the same bytes
+# there: data, stored plain. (address, Capcom's halfword, his halfword)
+MAKOTO_FIX = [(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]
 # Changes of one revision, (address, official halfword, his): made only where every official halfword is there.
 REVISION = {
     # Red Earth 961121: the CD-drive routine at 06003AB4 returns at once (rts / nop), the check at 0601F50A always
@@ -203,8 +222,8 @@ REVISION = {
                   (0x06010E0C, 0x8808, 0x8802), (0x06010E14, 0x62DF, 0xE200), (0x06010E24, 0xE300, 0xE301),
                   (0x060110DE, 0xC90F, 0xE000), (0x06011120, 0x8804, 0x8877), (0x06011122, 0x8B22, 0x8B5A),
                   (0x0601F50A, 0x2008, 0x3000)]],
-    # 3rd Strike 990512: dots in the date string and one data halfword (what the last is for is not known)
-    'sfiii3': [[(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]],
+    # 3rd Strike 990512: his Makoto fix (above)
+    'sfiii3': [MAKOTO_FIX],
     # JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword of
     # the same string, which sits 0x4C lower there
     'jojoba': [[(0x061C9D5E, 0x2020, 0x202A)], [(0x061C9D12, 0x2020, 0x202A)]],
@@ -238,7 +257,9 @@ def darksoft_changes(game, image):
                 and all(a - BASE < len(image) for a, _, _ in group):
             for a, old, new in group:
                 out[a] = (old, new)
-            notes.append(f'{len(group)} halfword(s) of this revision: ' + ', '.join(f'{a:08X}' for a, _, _ in group))
+            notes.append(("his Makoto fix (the Ken vs Makoto reset; the date reads 99.05.12): " if group is MAKOTO_FIX
+                          else f'{len(group)} halfword(s) of this revision: ')
+                         + ', '.join(f'{a:08X}' for a, _, _ in group))
     for base in range(0, len(image), 0x800000):
         off = base + 0x7FFFE0
         if image[off:off + 4] == b'CAP-':
@@ -271,6 +292,35 @@ OFFICIAL_CART_ID = {'bank5-sfiii-3rd-strike': b'33S-1', 'bank6-sfiii-makoto-fix'
 FAMILY_CODE = {'sfiii3': b'33S', 'jojo': b'JJK', 'jojoba': b'JJM'}
 BIOS_ID = 0x1FEC0
 
+def makoto_state(plain):
+    """'fits' (3rd Strike 990512 as Capcom made it at those places), 'applied' (his fix is in) or 'no'."""
+    got = [int.from_bytes(plain[a - BASE:a - BASE + 2], 'big') if a - BASE + 2 <= len(plain) else -1
+           for a, _, _ in MAKOTO_FIX]
+    if got == [old for _, old, _ in MAKOTO_FIX]:
+        return 'fits'
+    if got == [new for _, _, new in MAKOTO_FIX]:
+        return 'applied'
+    return 'no'
+
+
+def makoto(stored, key, want):
+    """`stored` with Darksoft's Makoto fix put in when `want` (it must fit), and a line that says what was found."""
+    state = makoto_state(as_plain(stored, key))
+    if want:
+        if state == 'no':
+            sys.exit("--makoto-fix: Darksoft's Makoto fix is for 3rd Strike 990512, and this program is not that "
+                     'one; nothing written')
+        if state == 'applied':
+            print('Makoto fix: in this program already')
+            return stored
+        print("Makoto fix: put in (Darksoft's: 0638FC62 000A -> 000B, and the date the game shows reads 99.05.12)")
+        return with_changes(stored, key, MAKOTO_FIX)
+    if state == 'fits':
+        print("Makoto fix: Darksoft's fix of the Ken vs Makoto reset fits this program (--makoto-fix puts it in)")
+    elif state == 'applied':
+        print("Makoto fix: Darksoft's fix of the Ken vs Makoto reset is in this program")
+    return stored
+
 
 def undo_darksoft_changes(game, image, patch=None, code=None):
     """Darksoft's changes taken back out of a plain program of his kit, for the official BIOS: ([(address, his
@@ -290,6 +340,10 @@ def undo_darksoft_changes(game, image, patch=None, code=None):
                          'read from the BIOS again) at ' + ', '.join(f'{a:08X}' for a in hits))
     for group in REVISION.get(game, []):
         if all(a - BASE < len(image) and int(p16[(a - BASE) // 2]) == his for a, _, his in group):
+            if group is MAKOTO_FIX:     # a fix of the game, not a change for his BIOS: it stays
+                notes.append("his Makoto fix kept (a fix of the game, not a change for his BIOS; the date reads "
+                             '99.05.12)')
+                continue
             for a, old, his in group:
                 out[a] = (his, old)
             notes.append(f'{len(group)} halfword(s) of this revision back to the official ones: '
@@ -400,7 +454,7 @@ WIDESCREEN = [
     ('jojos-bizarre-adventure-990927', "JoJo's Bizarre Adventure (HFTF) 990927"),
     ('jojos-bizarre-adventure-991015', "JoJo's Bizarre Adventure (HFTF) 991015"),
     ('bank5-sfiii-3rd-strike', 'Street Fighter III 3rd Strike 990512'),
-    ('bank6-sfiii-makoto-fix', 'Street Fighter III 3rd Strike 990608 (and Makoto Fix)'),
+    ('bank6-sfiii-makoto-fix', 'Street Fighter III 3rd Strike 990608'),
     ('bank7-sfiii-4rd-strike', 'Street Fighter III 4rd Strike'),
 ]
 SIMM = 0x800000
@@ -524,6 +578,7 @@ def identify(game, stored, key, ultrabios, a, official=True):
         stored = with_changes(stored, key, show_changes(game, stored, key))
     elif ultrabios is not None:
         print("Darksoft's changes for his BIOS: not made (--no-ultrabios)")
+    stored = makoto(stored, key, getattr(a, 'makoto_fix', False))
     if key is None or game == 'sfiii2':
         print('widescreen patch: none; ' + ('a key-0 set is 2nd Impact, which' if key is None else '2nd Impact')
               + ' has a wide screen setting of its own')
@@ -1268,7 +1323,7 @@ def pack_for_mame(a, C):
           + (' (none found)' if not changes else ''))
     for line in notes:
         print('  ' + line)
-    plain = bytearray(with_changes(std, 'plain', changes))
+    plain = bytearray(makoto(with_changes(std, 'plain', changes), 'plain', a.makoto_fix))
     if patch_state(bytes(plain), runs)[0] != state:
         sys.exit(f'to-mame: {name} no longer fits once his changes are out; nothing written')
     if state == 'fits':
@@ -1276,6 +1331,11 @@ def pack_for_mame(a, C):
             plain[off:off + len(new)] = new
         print(f'  applied: {sum(len(new) for _, _, new, _ in runs)} bytes at {len(runs)} places')
     return bytes(plain), (name, label, runs), pack_gfx_for(a.source, a.bank, a.gfx_variant)
+
+
+def makoto_title(plain):
+    """' [Makoto fix]' for a program with Darksoft's Makoto fix in it, so its MRA is not named as the one without."""
+    return ' [Makoto fix]' if makoto_state(plain) == 'applied' else ''
 
 
 def is_pack(path):
@@ -1298,7 +1358,7 @@ def cmd_to_mame(a):
         fam = conf['key']
         bios_from = a.bios
         write_set(a, C, plain, name, conf, fam, gfx, bios_from, fmt,
-                  title=conf['title'] + f' [Darksoft pack, bank {a.bank}]',
+                  title=conf['title'] + f' [Darksoft pack, bank {a.bank}]' + makoto_title(plain),
                   origin=f'tools/cps3table.py from bank {a.bank} of your\n     Darksoft pack: his program with his changes '
                          'for his BIOS taken out and the widescreen patch, the region read from the BIOS')
         return
@@ -1333,7 +1393,7 @@ def cmd_to_mame(a):
     print(f'  applied: {sum(len(new) for _, _, new, _ in runs)} bytes at {len(runs)} places. Darksoft\'s changes '
           'are not made: the region is read from the BIOS, as in the official game')
     write_set(a, C, plain, name, conf, fam, read_gfx_chips(a.source), a.bios or a.source, fmt,
-              title=conf['title'] + ' [official program]',
+              title=conf['title'] + ' [official program]' + makoto_title(plain),
               origin='tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the '
                      'region read from the BIOS')
 
@@ -1547,7 +1607,8 @@ BANK_NAMES = {
     'cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c': "JoJo's Venture 981202",
     '6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504': "JoJo's Bizarre Adventure (HFTF) 990913",
     '07bfbe444aaf3779559f8902919fe6828cca5eb7eb729eb8da24bad68762ca89': 'Street Fighter III 3rd Strike 990512',
-    '8e48fc68b93bf6141e8ea3e591b0067bfb9c3a4eaf3da9e35e406c76a9218fa6': 'Street Fighter III 3rd Strike, Makoto Fix',
+    '8e48fc68b93bf6141e8ea3e591b0067bfb9c3a4eaf3da9e35e406c76a9218fa6':
+        'Street Fighter III 3rd Strike 990608 (his "Makoto Fix" bank: Capcom\'s fixed revision)',
     '5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5': 'Street Fighter III 4rd Strike',
 }
 # The game a program is, by its title text, for a program that no checksum and no patch names (2nd Impact with
@@ -1565,6 +1626,14 @@ def bank_name(std, patches):
     simm1 = bytearray(std[:SIMM])
     if simm1 == b'\xff' * SIMM or not any(simm1):
         return 'empty', False
+    text, fits = bank_name_of(std, simm1, patches)
+    if makoto_state(std) == 'applied':
+        text = text.replace(', with the widescreen patch', '') + ", with Darksoft's Makoto fix" + (
+            ' and the widescreen patch' if ', with the widescreen patch' in text else '')
+    return text, fits
+
+
+def bank_name_of(std, simm1, patches):
     simm1[SUM_BYTE] = 0
     known = BANK_NAMES.get(hashlib.sha256(simm1).hexdigest())
     fits = None
@@ -1595,9 +1664,10 @@ def fit_state(plain, patches):
 
 
 def slot_source(src, game, rev, ultrabios, patches):
-    """(what a set or plain image named with --slot is, its fit_state). Read before anything is written, so that a
-    source that cannot go in stops the run while the new pack is still unmade. The patch is judged as the write
-    judges it: on the program with Darksoft's changes made when they are asked for."""
+    """(what a set or plain image named with --slot is, its fit_state, its makoto_state: 'darksoft' when Darksoft's
+    changes put his Makoto fix in). Read before anything is
+    written, so that a source that cannot go in stops the run while the new pack is still unmade. The patch is judged
+    as the write judges it: on the program with Darksoft's changes made when they are asked for."""
     if os.path.isfile(src) and not zipfile.is_zipfile(src):
         size = os.path.getsize(src)
         if size not in (SIMM, 2 * SIMM):
@@ -1620,11 +1690,14 @@ def slot_source(src, game, rev, ultrabios, patches):
         known = OFFICIAL.get(hashlib.sha256(stored).hexdigest())
         text = f'{known}, the official program' if known else f'{title}, not an official program this knows by checksum'
         if key is None or g == 'sfiii2':
-            return text + '; 2nd Impact has a wide screen setting of its own', ('no', None)
+            return text + '; 2nd Impact has a wide screen setting of its own', ('no', None), 'no'
+    before = makoto_state(as_plain(stored, key))
     if ultrabios:
         changes, _ = darksoft_changes(g, as_plain(stored, key))
         stored = with_changes(stored, key, changes)
-    return text, fit_state(as_plain(stored, key), patches)
+    plain = as_plain(stored, key)
+    after = makoto_state(plain)
+    return text, fit_state(plain, patches), 'darksoft' if (before, after) == ('fits', 'applied') else after
 
 
 def check_pack(pack):
@@ -1742,13 +1815,16 @@ def cmd_slots(a):
         revs[int(n)] = r
     wide_all = a.widescreen == 'all'
     wide_slots = slot_numbers(a.widescreen, '--widescreen')
-    own = set()                             # slots that --widescreen alone names: the pack's own bank, patched
-    for n in sorted(wide_slots - set(plan)):
-        if a.pack:
-            plan[n] = n
-            own.add(n)
-        elif not wide_all:
-            sys.exit(f'--widescreen {n}: slot {n} takes nothing (no --slot {n}=..., and no --pack to keep its bank from)')
+    fix_all = getattr(a, 'makoto_fix', None) == 'all'
+    fix_slots = slot_numbers(getattr(a, 'makoto_fix', None), '--makoto-fix')
+    own = set()                     # slots that --widescreen or --makoto-fix alone name: the pack's own bank, changed
+    for what, slots, every in (('--widescreen', wide_slots, wide_all), ('--makoto-fix', fix_slots, fix_all)):
+        for n in sorted(slots - set(plan)):
+            if a.pack:
+                plan[n] = n
+                own.add(n)
+            elif not every:
+                sys.exit(f'{what} {n}: slot {n} takes nothing (no --slot {n}=..., and no --pack to keep its bank from)')
     if not plan:
         sys.exit('nothing to do: give at least one --slot N=SOURCE')
     keep_gfx = slot_numbers(a.no_gfx, '--no-gfx')
@@ -1780,23 +1856,39 @@ def cmd_slots(a):
             std = pack_program(a.pack, src, 'Standard')
             text, _ = bank_name(std, patches)
             state, _ = fit_state(std, patches)
+            mstate = makoto_state(std)
             line = f'  slot {n}: bank {src} of the pack ({text})'
         else:
-            text, (state, label) = slot_source(src, games.get(n), revs.get(n), a.ultrabios, patches)
+            text, (state, label), mstate = slot_source(src, games.get(n), revs.get(n), a.ultrabios, patches)
             line = f'  slot {n}: {src} ({text}' + (f'; the patch for {label} fits' if state == 'fits' else '') + ')'
         note = ''
+        puts = []
         if want and state == 'fits':
-            line += ', with the widescreen patch put in'
+            puts.append('the widescreen patch')
         elif want:
             wide_slots.discard(n)
             if state == 'applied':
-                note = '; the widescreen patch is in it already'
+                note += '; the widescreen patch is in it already'
             elif wide_all:
-                note = '; no widescreen patch fits it'
+                note += '; no widescreen patch fits it'
             else:
                 sys.exit(f'{line.strip()}\n--widescreen {n}: no widescreen patch fits that program; nothing written')
-            line += note
-        if n in own and n not in wide_slots:            # the pack's own bank, and nothing to put into it
+        if mstate == 'darksoft':                    # his changes for his BIOS put it in, asked for or not
+            fix_slots.discard(n)
+            note += "; Darksoft's changes put in his Makoto fix"
+        elif n in fix_slots and mstate == 'fits':
+            puts.insert(0, "Darksoft's Makoto fix")
+        elif n in fix_slots:
+            fix_slots.discard(n)
+            if mstate == 'applied':
+                note += '; the Makoto fix is in it already'
+            elif not fix_all:
+                sys.exit(f'{line.strip()}\n--makoto-fix {n}: the Makoto fix is for 3rd Strike 990512, and that program '
+                         'is not that one; nothing written')
+        if puts:
+            line += ', with ' + ' and '.join(puts) + ' put in'
+        line += note
+        if n in own and n not in wide_slots | fix_slots:     # the pack's own bank, and nothing to put into it
             print(f'  slot {n}: as the pack has it ({text}){note}')
             del plan[n]
             continue
@@ -1810,7 +1902,7 @@ def cmd_slots(a):
     new_pack(a.pack, a.out)
     print(f'{a.out}: ' + ('the pack copied' if a.pack else 'an empty pack made'))
     try:
-        write_slots(a, plan, games, revs, wide_slots, keep_gfx)
+        write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots)
     except SystemExit as e:
         if e.code in (None, 0):
             raise
@@ -1828,7 +1920,7 @@ def cmd_slots(a):
                      f'{a.out} (the new pack itself is complete)')
 
 
-def write_slots(a, plan, games, revs, wide_slots, keep_gfx):
+def write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots=frozenset()):
     """The writing part of slots: each planned slot into the new pack a.out."""
     variants = [a.gfx_variant] if a.gfx_variant is not None else gfx_variants(a.out)
     common = dict(pack=a.out, sums=a.sums, simm1=a.simm1, gfx=None, write=True,
@@ -1841,20 +1933,22 @@ def write_slots(a, plan, games, revs, wide_slots, keep_gfx):
                 for v in variants:
                     cmd_copy_bank(argparse.Namespace(source=a.pack, pack=a.out, bank=str(src), to_bank=n, no_gfx=False,
                                                      gfx_variant=v, to_gfx_variant=None, write=True))
-            elif n not in wide_slots:
+            elif n not in wide_slots | fix_slots:
                 print(f'bank {n} is the pack\'s own already: nothing to do')
-            if n in wide_slots:
+            if n in wide_slots | fix_slots:
                 # a bank of a pack is taken as it is: Darksoft's changes are in it or not, as the pack has them
-                print("a bank of a pack is taken as it is (Darksoft's changes as the pack has them): only the "
-                      'widescreen patch and the sum bytes change')
+                what = ' and '.join(w for w, on in (("Darksoft's Makoto fix", n in fix_slots),
+                                                    ('the widescreen patch', n in wide_slots)) if on)
+                print("a bank of a pack is taken as it is (Darksoft's changes as the pack has them): only "
+                      f'{what} and the sum bytes change')
                 cmd_to_darksoft(argparse.Namespace(source=f'bank {src} of the pack',
                                                    image=pack_program(a.pack, src, 'Standard'), bank=n, game=None, rev=None,
                                                    no_gfx=True, ultrabios=None, gfx_variant=variants[0],
-                                                   widescreen=True, **common))
+                                                   widescreen=n in wide_slots, makoto_fix=n in fix_slots, **common))
         else:
             cmd_to_darksoft(argparse.Namespace(source=src, bank=n, game=games.get(n), rev=revs.get(n), no_gfx=n in keep_gfx,
                                                ultrabios=a.ultrabios, gfx_variant=variants[0],
-                                               widescreen=n in wide_slots, **common))
+                                               widescreen=n in wide_slots, makoto_fix=n in fix_slots, **common))
             if n not in keep_gfx and len(variants) > 1:
                 gfx = pack_gfx(a.out, n, variants[0])       # the pack's other graphics file of that SIMM: the same game
                 for v in variants[1:]:
@@ -1924,6 +2018,11 @@ def wide(parser, apply=True):
     parser.add_argument('--patches', metavar='DIR', help='where the patch files are (default: ../patches next to this tool)')
 
 
+def makoto_option(parser):
+    parser.add_argument('--makoto-fix', action='store_true',
+                        help="put in Darksoft's fix of the Ken vs Makoto reset (3rd Strike 990512 only)")
+
+
 def hints(parser):
     parser.add_argument('--entry', action='append', metavar='ADDR',
                         help='an address that is code though nothing refers to it (hex; may be given more than once)')
@@ -1955,6 +2054,7 @@ def main(argv=None):
     t.add_argument('--ultrabios', action='store_true',
                    help='make Darksoft\'s changes for his BIOS first (region from his menu, cart ID, Red Earth\'s CD check)')
     wide(t)
+    makoto_option(t)
     t.set_defaults(func=cmd_table)
     c = sub.add_parser('check', help='check a Custom SH2 image against its Standard one')
     c.add_argument('images', nargs='*')
@@ -2005,6 +2105,7 @@ def main(argv=None):
     td.add_argument('--write', action='store_true', help='really write into the pack (without it: a dry run)')
     hints(td)
     wide(td)
+    makoto_option(td)
     td.set_defaults(func=cmd_to_darksoft)
     cb = sub.add_parser('copy-bank', help='copy one bank of a Darksoft pack into another pack as it is')
     cb.add_argument('source', help='the pack to take the bank from (your untouched original, say)')
@@ -2029,6 +2130,7 @@ def main(argv=None):
                     help='what to write: the MAME set, the MiSTer files (MRA and zip) or both (default: mame)')
     tm.add_argument('--mister', action='store_true', help='the same as --format both')
     wide(tm, apply=False)
+    makoto_option(tm)
     tm.set_defaults(func=cmd_to_mame)
     pl = sub.add_parser('pack-list', help='say what each bank of a Darksoft pack holds')
     pl.add_argument('pack', help='the folder that holds "SIMM 1-2" and "SIMM 3-6"')
@@ -2044,6 +2146,9 @@ def main(argv=None):
                     help='the slots to put the widescreen patch into; a slot named here and not with --slot is the '
                          'pack\'s own bank; a number named must have a patch that fits, "all" takes the slots where '
                          'one does')
+    sl.add_argument('--makoto-fix', metavar='N,N|all',
+                    help="the slots to put Darksoft's fix of the Ken vs Makoto reset into (3rd Strike 990512 only); "
+                         'a slot named here and not with --slot is the pack\'s own bank; "all" takes the slots it fits')
     sl.add_argument('--game', action='append', metavar='N=NAME',
                     help='the game of slot N, for a plain image (or a set with chips this tool does not name)')
     sl.add_argument('--rev', action='append', metavar='N=TEXT',

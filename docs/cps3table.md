@@ -47,12 +47,27 @@ What is in which bank of the pack, and what the tool needs for it:
 | 2 | Street Fighter III: 2nd Impact | 970930 | `sfiii2n` | `sfiii2` | not needed (the game has its own setting) |
 | 3 | JoJo's Venture | 981202 | `jojonr2` | `jojo` | yes |
 | 4 | JoJo's Bizarre Adventure (HFTF) | 990913 | `jojobanr2` | `jojoba` | yes |
-| 5 | Street Fighter III: 3rd Strike | 990512 | `sfiii3nr1` | `sfiii3` | yes |
-| 6 | 3rd Strike, Makoto Fix | 990608 | `sfiii3n` (program only) | `sfiii3` | yes |
+| 5 | Street Fighter III: 3rd Strike, with Darksoft's Makoto fix | 990512 | `sfiii3nr1` | `sfiii3` | yes |
+| 6 | 3rd Strike, "Makoto Fix" (Capcom's own fixed revision) | 990608 | `sfiii3n` (program only) | `sfiii3` | yes |
 | 7 | 4rd Strike (a hack) | based on 990608 | none | `sfiii3` | yes |
 
 A widescreen patch fits one revision only. If your set is another revision, the tool says "none fits" and
 writes nothing; use the bank's own program instead (job 1, "without an official set").
+
+**3rd Strike, the Makoto fix and the two revisions.** In 3rd Strike 990512 the game resets when Ken's neutral
+throw KOs Makoto. Capcom fixed that in 990608, which also changed the game's balance (Oro's and Urien's
+unblockables, for one), so tournaments play 990512 with Darksoft's fix of the reset: one halfword of data
+(0638FC62: 000A becomes 000B) and two dots in the date the game shows, which then reads 99.05.12. His notes to
+his UniCD images describe it; the same three halfwords are in bank 5 of his UltraSIMM packs (2021-01-09 and
+2021-04-02). So **bank 5 is the tournament version**, and **bank 6, which he calls "Makoto Fix", is Capcom's
+990608** with only his changes for his BIOS. The tool puts his fix in as part of his changes (`--ultrabios`,
+on in `to-darksoft` and `slots`), so a 990512 set written into a pack gets it. Where his changes are not made,
+`--makoto-fix` puts it in: in `to-mame` (from a set; a pack bank that has it keeps it), in `table`, in
+`to-darksoft --no-ultrabios`, and in `slots` as `--makoto-fix N,N|all`. It fits 990512 only, and the tool stops
+for any other program. In the window it is the box **Put in Darksoft's Makoto fix** (**Makoto fix** per slot in
+**Build a pack**), which can be ticked only where the fix fits and is not in already. `identify` and `pack-list`
+say where it fits or is in. I have not reproduced the reset, or its absence, in MAME or on a board: the fix is
+Darksoft's, and the tool writes his bytes.
 
 **Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
 are widescreen patches for three newer ones as well, so you can put a newer revision into the bank instead, from
@@ -107,7 +122,8 @@ folder (job 6). The steps here change a copy of your pack in place.
 python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
 ```
 
-For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics. For a pack with two SIMM 5 files add
+For bank 6 add `--no-gfx`, so the bank keeps its own graphics (in the 2021-01-09 pack 8,428 bytes of its SIMM 5
+differ from Capcom's; what that change does I do not know). For a pack with two SIMM 5 files add
 `--gfx-variant <the text between "Final" and ".bin">`, as in step 7.
 
 **Without an official set**, take the program out of the pack itself and put it back patched. Two commands per
@@ -222,7 +238,9 @@ original encrypted form. The tool writes that.)
 
 The game comes from your MAME set of it, or from a bank of a Darksoft pack. From a pack, the tool first takes
 Darksoft's changes for his BIOS out again (the region and no-CD reads, his revision changes, the cart ID, the
-SIMM sum bytes), so the program is the official one, plus the widescreen patch. The cart ID matters: the
+SIMM sum bytes), so the program is the official one, plus the widescreen patch. His Makoto fix in bank 5 stays:
+it fixes the game, and has nothing to do with his BIOS. For your own 990512 set, tick **Put in Darksoft's Makoto
+fix** (`--makoto-fix`) to get the same. The cart ID matters: the
 official BIOS compares the game code in it with its own and shows "There is not enough memory installed on the
 PCB" when they differ, and Darksoft sets the 3rd Strike code in every bank. The MiSTer files need the game's NO CD
 BIOS chip, and a pack has none, so name a MAME set of yours that has it.
@@ -270,9 +288,10 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 
 Tested as far as it can be without a MiSTer: the tool assembles the MRA the way MiSTer does and checks that
 the result decrypts to the patched program and a valid BIOS, and the zip holds the same chips as the MAME set
-of job 5a, which was run. It has not been run on a MiSTer. From a pack (the 2021-04-02 pack): bank 5 gives the
-same MAME set and MiSTer files, byte for byte, as the official 3rd Strike set it came from; bank 6's program is
-the official 990608 one, byte for byte (its graphics are Darksoft's Makoto Fix ones); bank 4 boots in MAME
+of job 5a, which was run. It has not been run on a MiSTer. From a pack (the 2021-04-02 pack): bank 5 keeps
+Darksoft's Makoto fix (a fix of the game, not one of his changes for his BIOS) and gives the same MAME set, chip
+for chip, as the official 3rd Strike 990512 set with `--makoto-fix`; bank 6's program is the official 990608
+one, byte for byte, with the bank's own graphics; bank 4 boots in MAME
 (`jojobanr2`, with the NO CD BIOS chip of a European set). Banks 0 and 3 could not be run: no NO CD BIOS chip of
 New Generation or JoJo's Venture was at hand.
 
@@ -384,6 +403,19 @@ What each kind of source gives:
 - **A set of yours** is written as in job 1: with Darksoft's changes for his BIOS and the sum bytes, and with
   the patch when you asked for it. A merged set that holds several revisions of a game needs
   `--rev N=TEXT` for its slot N, for example `--rev 3=990608`; the tool names the revisions it finds.
+
+**The newest 3rd Strike in slot 5, the tournament one in slot 6.** In this project's widescreen pack bank 5 is
+990512 with Darksoft's Makoto fix and bank 6 is 990608, both with the patch, so swapping the two does it:
+
+```bash
+python3 tools/cps3table.py slots --pack "<your pack>" --out "<new pack folder>" --slot 5=bank:6 --slot 6=bank:5 --write
+```
+
+A pack that has no 990512 bank left takes it from your official set instead (his changes for his BIOS put the
+fix in): `--slot 6=sfiii3nr1.zip --widescreen 6`.
+
+A slot named in `--makoto-fix N,N|all` gets the fix where his changes do not put it in already (a 990512 bank of
+a pack without it, or a set with `--no-ultrabios`), in the same way as `--widescreen`.
 
 `--widescreen 4` with no `--slot 4` puts the patch into the pack's own bank 4. Each slot named after
 `--widescreen` must hold a program a patch fits, or the tool stops and says which; `--widescreen all` takes
@@ -745,8 +777,8 @@ python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>
 What to know:
 
 - **Which games.** There is a patch for New Generation 970204, Red Earth / Warzard 961121, JoJo's Venture
-  981202 and 990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 3rd Strike 990608 (the base of Makoto
-  Fix), and one for the
+  981202 and 990128, JoJo HFTF 990913, 990927 and 991015, 3rd Strike 990512 and 3rd Strike 990608 (Darksoft's
+  bank 6, "Makoto Fix"), and one for the
   hack 4rd Strike. 2nd Impact needs none: it has a wide screen setting of its own in its test menu. A patch is
   made for one revision. For a revision without a patch (JoJo HFTF 991015, say) the tool says that none fits,
   and `--widescreen` stops without writing anything.
@@ -835,8 +867,13 @@ What comes out as his file, and what cannot:
 - **2nd Impact's Standard file** is his Custom file decoded with his table, so it still holds 348 instruction
   halfwords in encrypted form. The tool writes the correctly decoded program. For his file as it is, use
   `copy-bank`.
-- **Bank 6 is Makoto Fix:** the program is official 3rd Strike 990608, the fix is in the graphics of SIMM 5. An
-  official set carries the unfixed graphics, so add `--no-gfx` to keep the ones the bank has.
+- **Bank 6 ("Makoto Fix") is Capcom's 990608,** the revision in which Capcom fixed the Ken vs Makoto reset;
+  the program is the official one with his changes for his BIOS. The fix tournaments use is Darksoft's own, in
+  his bank 5 (990512): see "3rd Strike, the Makoto fix and the two revisions" above. In the 2021-01-09 pack
+  8,428 bytes of bank 6's SIMM 5 graphics differ from Capcom's (what that change does I do not know); an official
+  set carries Capcom's, so add `--no-gfx` to keep the ones the bank has. In the 2021-04-02 pack,
+  `SIMM5_Final_MakotoFIX.bin` holds Capcom's graphics in bank 6, and `SIMM5_Final_reTHIRD.bin` differs from them
+  there in 121,051 bytes.
 - **Red Earth's SIMM 2** is not used by the game. His bank holds leftovers of another game there; the tool
   writes it empty. `copy-bank` gives his.
 - **The other games.** His Standard programs of New Generation, JoJo's Venture 981202 and JoJo HFTF 990913 are

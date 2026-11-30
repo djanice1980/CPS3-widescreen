@@ -32,6 +32,11 @@ Linux and on Windows, including under Wine, and has the instructions built in. S
 | 6             | Street Fighter III 3rd Strike: Makoto Fix         | Standard SH2 and Custom SH2     |
 | 7             | Street Fighter III 4rd Strike                     | Standard SH2 and Custom SH2     |
 
+Bank 5 is 3rd Strike 990512 with Darksoft's own fix of the reset when Ken's neutral throw KOs Makoto: the
+version tournaments play. Bank 6, which he calls "Makoto Fix", is Capcom's 990608, the revision in which Capcom
+fixed that reset (and changed the game's balance). See
+[the guide](docs/cps3table.md#common-jobs-step-by-step) under "3rd Strike, the Makoto fix and the two revisions".
+
 Bank 2 (2nd Impact) is not made wide: it already has a widescreen option of its own. From v1.6.0 the tool
 corrects that bank's `Standard SH2` file, and a few places in the `Custom SH2` files of four other games, where
 Darksoft's files store a halfword in the wrong form. Nothing about how the games play changes; see
@@ -243,8 +248,9 @@ places, found by comparing the two packs bank by bank (everything else is byte-i
   no CD-ROM drive; forum reports from the time call this release's change the Warzard no-CD fix. The widescreen
   patch does not touch that code and works with either release.
 - **Makoto Fix (bank 6) graphics:** `SIMM 3-6` now has two SIMM 5 files instead of one:
-  `SIMM5_Final_MakotoFIX.bin` (the Makoto Fix graphics, with a fix of its own) and `SIMM5_Final_reTHIRD.bin` (the
-  reTHIRD mod). Both differ from 2021-01-09 only in bank 6, and the bank 6 program is the same for both. You
+  `SIMM5_Final_MakotoFIX.bin` (Capcom's own graphics in bank 6, where 2021-01-09 has 8,428 bytes changed) and
+  `SIMM5_Final_reTHIRD.bin` (the reTHIRD mod, 121,051 bytes changed there). Both differ from 2021-01-09 only in
+  bank 6, and the bank 6 program is the same for both. You
   flash one of them. The MAME and MiSTer outputs make both, as "Makoto Fix" and "Makoto Fix (reTHIRD)".
 
 ## Darksoft
@@ -491,12 +497,14 @@ made again from a set).
 from an official set or from a bank of a Darksoft pack. It leaves Darksoft's region change out, because those
 run the official BIOS: the region stays where the official game reads it. From a pack it takes his changes for
 his BIOS out again first, the cart ID among them: the official BIOS checks the game code in it and refuses to
-boot ("not enough memory installed") when it is his 3rd Strike code. (The app's MAME and MiSTer output, made
+boot ("not enough memory installed") when it is his 3rd Strike code. His Makoto fix in bank 5 stays, as it is a
+fix of the game; `--makoto-fix` puts it into an official 990512 set. (The app's MAME and MiSTer output, made
 from a Darksoft pack, carries his change.) Tested in MAME with both 3rd Strike revisions: picture for picture like the official set
 with SCREEN MODE on NORMAL, 495 pixels wide on WIDE.
 
 `slots` makes a new pack with the game of your choice in each of the eight slots (banks): banks of a Darksoft
-pack, which is only read, and your own sets, each with the widescreen patch if you want it. `pack-list` says what
+pack, which is only read, and your own sets, each with the widescreen patch if you want it (and, for 3rd Strike
+990512, Darksoft's Makoto fix: `--makoto-fix`). `pack-list` says what
 each bank of a pack holds. `to-nos` writes the files of a [cps3-nos](https://github.com/herzmx/cps3-nos) kit
 (`NOS10` to `NOS60`) from a Darksoft pack: the same eight games in that kit's byte order. Its output is byte
 for byte what that project's own conversion script gives; I have no such kit, so it has not been written to
