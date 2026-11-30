@@ -487,10 +487,12 @@ have changed, byte for byte (`--bank all` for the whole pack), and `to-darksoft 
 Standard SH2 file from an official set of the same revision (guide, section 9, which also says what cannot be
 made again from a set).
 
-`to-mame` writes the widescreen game as a MAME NO CD set, and with `--mister` as files for the MiSTer core,
-straight from an official set. It leaves Darksoft's region change out, because those run the official BIOS: the
-region stays where the official game reads it. (The app's MAME and MiSTer output, made from a Darksoft pack,
-carries his change.) Tested in MAME with both 3rd Strike revisions: picture for picture like the official set
+`to-mame` writes the widescreen game as a MAME NO CD set, as files for the MiSTer core, or both (`--format`),
+from an official set or from a bank of a Darksoft pack. It leaves Darksoft's region change out, because those
+run the official BIOS: the region stays where the official game reads it. From a pack it takes his changes for
+his BIOS out again first, the cart ID among them: the official BIOS checks the game code in it and refuses to
+boot ("not enough memory installed") when it is his 3rd Strike code. (The app's MAME and MiSTer output, made
+from a Darksoft pack, carries his change.) Tested in MAME with both 3rd Strike revisions: picture for picture like the official set
 with SCREEN MODE on NORMAL, 495 pixels wide on WIDE.
 
 `slots` makes a new pack with the game of your choice in each of the eight slots (banks): banks of a Darksoft

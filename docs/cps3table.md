@@ -81,9 +81,10 @@ and the tool writes both in the same run. Which ones you flash depends on your b
 project does all eight banks from your Darksoft pack with one button ([README, "The app"](../README.md#the-app)).
 The steps below do the same game by game, and can start from your own official sets.
 
-**One game, in the window:**
+**One game, in the window:** the tab **Build a pack** does this too, and more safely, as it writes a new pack
+folder (job 6). The steps here change a copy of your pack in place.
 
-1. Open the tab **Darksoft pack** and go to its part **Set or program into a bank**.
+1. Open the tab **Advanced**, then **Edit a pack in place**, and go to its part **Set or program into a bank**.
 2. **Source:** choose your set of the game (the `.zip`). Below the field the tool says what it recognized and
    whether a widescreen patch fits.
 3. Tick **Apply the widescreen patch**.
@@ -92,10 +93,13 @@ The steps below do the same game by game, and can start from your own official s
    UltraBIOS menu.
 6. Leave **sum bytes for the test menu's SIMM check** ticked, and **SIMM 1's sum byte** on "as the SIMM check
    expects".
-7. Tick **really write into the pack (it must be a copy)** and press **Run and write into the pack**. The
+7. If your pack has two SIMM 5 files (the 2021-04-02 pack has `SIMM5_Final_MakotoFIX.bin` and
+   `SIMM5_Final_reTHIRD.bin`), write under **SIMM 5 variant** which one gets the game's graphics: the text
+   between "Final" and ".bin", for example `_reTHIRD`. Otherwise the run stops and says so.
+8. Tick **really write into the pack (it must be a copy)** and press **Run and write into the pack**. The
    report at the bottom ends with "bank N of ... written".
 
-![The Darksoft pack tab after a run](img/cps3tool/02-pack-widescreen.png)
+![Edit a pack in place after a run](img/cps3tool/03-pack-edit.png)
 
 **One game, as a command:**
 
@@ -103,7 +107,8 @@ The steps below do the same game by game, and can start from your own official s
 python3 tools/cps3table.py to-darksoft <your set>.zip --pack "<copy of the pack>" --bank <bank> --widescreen --write
 ```
 
-For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics.
+For bank 6 add `--no-gfx`, so the bank keeps Makoto Fix's own graphics. For a pack with two SIMM 5 files add
+`--gfx-variant <the text between "Final" and ".bin">`, as in step 7.
 
 **Without an official set**, take the program out of the pack itself and put it back patched. Two commands per
 bank; the `--game` name is in the table:
@@ -116,8 +121,7 @@ python3 tools/cps3table.py from-darksoft "<original pack>" --bank <bank> --out b
 python3 tools/cps3table.py to-darksoft banks/bank<bank>-standard.bin --game <name> --pack "<copy of the pack>" --bank <bank> --widescreen --no-gfx --write
 ```
 
-In the window: the first is the part **Bank to MAME set** of the Darksoft pack tab, the second is the same
-steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game picked under **Game**, and
+In the window: the first is **Advanced**, **Take a bank apart**, the second is the same steps as above with `banks/bank<bank>-standard.bin` as the **Source**, the game picked under **Game**, and
 **leave the bank's graphics as they are** ticked.
 
 **Bank 2, 2nd Impact,** gets no widescreen patch, but its Standard SH2 file has a fix (348 instructions that
@@ -184,12 +188,13 @@ set" was run.
 If you worked on a copy, your original pack is still Darksoft's own, and the simplest way back is to flash the
 original. To turn a changed pack back into his, copy his banks over it.
 
-**In the window:** tab **Darksoft pack**, part **Copy a bank from another pack** (scroll down). **Source pack
-folder:** your untouched original. **Target pack (a copy):** the pack you changed. **Bank:** "all eight banks"
-(or just one). Press Run once with the write box unticked: the report says for every bank how many bytes
-differ. Then tick **really write into the target pack** and press Run again.
+**In the window:** tab **Advanced**, **Edit a pack in place**, part **Copy a bank from another pack** (scroll
+down). **Source pack folder:** your untouched original. **Target pack (a copy):** the pack you changed.
+**Bank:** "all eight banks" (or just one). For a pack with two SIMM 5 files, write one of them under **SIMM 5
+variant** (for example `_reTHIRD`). Press Run once with the write box unticked: the report says for every bank
+how many bytes differ. Then tick **really write into the target pack** and press Run again.
 
-![Copying all eight banks back, dry run](img/cps3tool/03-copy-bank.png)
+![Copying all eight banks back, dry run](img/cps3tool/04-copy-bank.png)
 
 **As a command:**
 
@@ -197,7 +202,9 @@ differ. Then tick **really write into the target pack** and press Run again.
 python3 tools/cps3table.py copy-bank "<original pack>" --pack "<the pack you changed>" --bank all --write
 ```
 
-Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. Afterwards a second
+Without `--write` it only reports. `--bank 5` instead of `--bank all` puts back one game. A pack with two SIMM 5
+files needs `--gfx-variant` (window: **SIMM 5 variant**), and one run copies that one SIMM 5 file: run it once
+for each, or add `--no-gfx` when you only changed programs. Afterwards a second
 run without `--write` says "the bank holds it already" for every part: the pack is his again, byte for byte.
 [Section 9](#9-darksofts-own-versions-going-back-to-them-and-making-them-again) has more, including how to
 make his Standard SH2 file from an official set.
@@ -208,21 +215,41 @@ both program kinds and all four graphics SIMMs were identical to the stock pack.
 ### Job 4: MiSTer files, widescreen, without the UltraBIOS region change
 
 A MiSTer runs the game with the official BIOS, and Darksoft's region change reads memory that only his BIOS
-fills. So this job starts from your official set and does not make his changes: the region stays where the
-official game reads it, and the core's "BIOS region" setting works as for the unpatched game. (Jotego's jtcps3
-core decrypts the program with the game's key, as MAME does, so it takes neither the Standard nor the Custom
-file of a pack, but the set in its original encrypted form. The tool writes that.)
+fills. So this job does not make his changes: the region stays where the official game reads it, and the core's
+"BIOS region" setting works as for the unpatched game. (Jotego's jtcps3 core decrypts the program with the
+game's key, as MAME does, so it takes neither the Standard nor the Custom file of a pack, but the set in its
+original encrypted form. The tool writes that.)
 
-**In the window:** tab **MAME / MiSTer**, first part. **Set:** your set of the game. **Output folder:** any
-new folder. Tick **also write the MiSTer files**. Press **Run**.
+The game comes from your MAME set of it, or from a bank of a Darksoft pack. From a pack, the tool first takes
+Darksoft's changes for his BIOS out again (the region and no-CD reads, his revision changes, the cart ID, the
+SIMM sum bytes), so the program is the official one, plus the widescreen patch. The cart ID matters: the
+official BIOS compares the game code in it with its own and shows "There is not enough memory installed on the
+PCB" when they differ, and Darksoft sets the 3rd Strike code in every bank. The MiSTer files need the game's NO CD
+BIOS chip, and a pack has none, so name a MAME set of yours that has it.
 
-![The MAME / MiSTer tab after a run](img/cps3tool/04-mame-mister.png)
+**In the window:** tab **MAME / MiSTer**.
 
-**As a command:**
+1. **Take the game from:** "a MAME set" (then **Set:** your set of the game) or "a bank of a Darksoft pack"
+   (then **Pack folder:** the pack, which is only read, and **Bank:** the game; the list says what each bank
+   holds).
+2. **Set with the BIOS chip:** empty for a MAME set that holds the chip; for a pack, a MAME set of yours with
+   the game's NO CD BIOS chip.
+3. **Output folder:** any new folder.
+4. **Write:** "MiSTer" or "both" (MAME and MiSTer). Press **Run**.
+
+![The MAME / MiSTer tab, from a bank of a pack, after a run](img/cps3tool/02-mame-from-pack.png)
+
+**As a command,** from a set or from a bank of a pack:
 
 ```bash
-python3 tools/cps3table.py to-mame <your set>.zip --out <folder> --mister
+python3 tools/cps3table.py to-mame <your set>.zip --out <folder> --format mister
 ```
+
+```bash
+python3 tools/cps3table.py to-mame "<pack folder>" --bank <bank> --bios <a set of yours with the BIOS chip>.zip --out <folder> --format mister
+```
+
+`--format both` writes the MAME set as well (`--mister` means the same).
 
 In `<folder>/mister` you get `_Arcade/_CPS3 Widescreen/<game> (widescreen).mra`, `games/mame/<name>.zip` and a
 `README.txt`. Copy the two folders to the root of the MiSTer's SD card (`/media/fat`). The jtcps3 core must
@@ -232,24 +259,38 @@ do. Then set SCREEN MODE to WIDE in the game's service menu.
 - The set must hold the game's NO CD BIOS chip. If the tool says it found none, name another set of yours
   that has it: `--bios <that set>.zip` (window: **Set with the BIOS chip**).
 - It works for New Generation, JoJo's Venture 981202 and 990128, JoJo HFTF 990913, 990927 and 991015, and 3rd Strike
-  990512 and 990608. Not
+  990512 and 990608; from a pack, for banks 0 and 3 to 6. Not
   for Red Earth (its patch needs a second program SIMM, which the Red Earth machine does not have) and not for
-  4rd Strike (not an official set). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
+  4rd Strike (bank 7, not an official game). For those two, the CPS3 Widescreen app makes MiSTer files from a Darksoft
   pack ([README, "MiSTer"](../README.md#mister)); they carry Darksoft's region change.
+- New Generation (bank 0) from a pack always needs **Set with the BIOS chip**: the tool does not know its game
+  code, so it reads it from that chip.
+- When a pack has two SIMM 5 files that differ in the bank, pick one under **SIMM 5 file** (`--gfx-variant`).
+  In the 2021-04-02 pack they differ only in bank 6.
 
 Tested as far as it can be without a MiSTer: the tool assembles the MRA the way MiSTer does and checks that
 the result decrypts to the patched program and a valid BIOS, and the zip holds the same chips as the MAME set
-of job 5a, which was run. It has not been run on a MiSTer.
+of job 5a, which was run. It has not been run on a MiSTer. From a pack (the 2021-04-02 pack): bank 5 gives the
+same MAME set and MiSTer files, byte for byte, as the official 3rd Strike set it came from; bank 6's program is
+the official 990608 one, byte for byte (its graphics are Darksoft's Makoto Fix ones); bank 4 boots in MAME
+(`jojobanr2`, with the NO CD BIOS chip of a European set). Banks 0 and 3 could not be run: no NO CD BIOS chip of
+New Generation or JoJo's Venture was at hand.
 
 ### Job 5: MAME, widescreen, without the UltraBIOS region change
 
 MAME can run a CPS-3 game two ways, and "Custom SH2" can mean either. Pick the one you want.
 
 **5a. The normal MAME set** (MAME's machine for the game, with its real key: this is what plays the game).
-Same run as job 4, without the MiSTer box:
+Same run as job 4, with **Write** on "MAME" (the default; `--format mame`). It works from a set or from a bank
+of a pack. From a pack, **Set with the BIOS chip** is optional here, except for New Generation: MAME takes the
+BIOS chip from your own set of the game when you give both folders in `-rompath` (separated by `;`).
 
 ```bash
 python3 tools/cps3table.py to-mame <your set>.zip --out <folder>
+```
+
+```bash
+python3 tools/cps3table.py to-mame "<pack folder>" --bank <bank> --out <folder>
 ```
 
 It writes `<folder>/mame/<MAME set>.zip` and prints the line that starts it, for example:
@@ -276,13 +317,12 @@ python3 tools/cps3table.py mame wide/<name>-custom.bin --table wide/<name>-table
 ```
 
 The second command prints the two MAME lines to run it, plain and with the audit
-([section 5](#5-test-it-in-mame)). In the window: the first is the tab **From an official set** with "Apply
-the widescreen patch" and "also write program images" ticked; the second is the second part of the tab
-**MAME / MiSTer**.
+([section 5](#5-test-it-in-mame)). In the window: the first is **Advanced**, **Instruction table**, with "Apply the
+widescreen patch" and "also write program images" ticked; the second is **Advanced**, **MAME key-0 test**.
 
-![From an official set: recognized, widescreen ticked](img/cps3tool/01-set-recognized.png)
+![Instruction table: recognized, widescreen ticked, after a run](img/cps3tool/05-instruction-table.png)
 
-![The key-0 test folder part](img/cps3tool/05-key0-test.png)
+![The MAME key-0 test part](img/cps3tool/06-key0-test.png)
 
 Without Darksoft's changes the official program runs on his Custom SH2 UltraBIOS as it is, except Red Earth,
 which then stops at "NO CD-ROM DRIVE": add `--ultrabios` to the first command for Red Earth.
@@ -306,7 +346,7 @@ of it.
 
 **In the window:**
 
-1. Open the tab **Slots**.
+1. Open the tab **Build a pack**.
 2. **Pack to start from (only read):** choose a pack folder, or leave it empty to start with eight empty slots.
    The widescreen pack the CPS3 Widescreen app makes is a good start: its banks already have the patch and the
    fixes.
@@ -320,7 +360,7 @@ of it.
 7. Press **Show the plan** to read what will be done, then **Make the pack**. The report ends with a list of
    what each bank of the new pack holds.
 
-![The Slots tab after a run](img/cps3tool/06-slots.png)
+![Build a pack after a run](img/cps3tool/01-build-a-pack.png)
 
 **As a command.** `bank:K` is bank K of the pack given with `--pack`; anything else is a set or a plain
 image of yours. This example moves 3rd Strike into slot 0, puts your own JoJo sets with widescreen into slots
@@ -360,7 +400,7 @@ python3 tools/cps3table.py pack-list "<pack folder>"
 **Files for a cps3-nos kit.** [cps3-nos](https://github.com/herzmx/cps3-nos) is another eight-game SIMM set. It
 is written with the files `NOS10` to `NOS60`, which hold the same eight games in another byte order. The tool
 writes them from any Darksoft pack; in the window that is the tick **also write the cps3-nos files** on the
-Slots tab, or the part **cps3-nos files from a pack** below it.
+tab **Build a pack**, or the tab **cps3-nos**.
 
 ```bash
 python3 tools/cps3table.py to-nos "<pack folder>" --out "<folder for the NOS files>"
@@ -611,8 +651,12 @@ where the bank differs from the official set. Leave `--game` out to get only the
 If the pack has two files for a SIMM (the 2021-04-02 pack has `SIMM5_Final_MakotoFIX.bin` and
 `SIMM5_Final_reTHIRD.bin`), say which with `--gfx-variant _MakotoFIX`.
 
-One thing to expect: a Darksoft bank takes its region from a RAM byte that his BIOS menu sets. Under MAME's own
-BIOS that byte is 0, so the game can start in another region than on the cart.
+Two things to expect, as these chips hold the bank as it is, Darksoft's changes and all. A Darksoft bank takes
+its region from a RAM byte that his BIOS menu sets; under MAME's own BIOS that byte is 0, so the game can start
+in another region than on the cart. And he writes the 3rd Strike cart ID (CAP-33S-1) into every bank, while the
+official BIOS compares the game code in it with its own at boot: a game whose BIOS has another code stops at
+"There is not enough memory installed on the PCB" (seen with bank 4, JoJo HFTF). To play a bank in MAME, use `to-mame "<pack>" --bank <N>` instead (job
+5a): it takes his changes out again first.
 
 Tested: bank 5 of the 2021-01-09 pack comes out with all 32 graphics chips identical to the official 3rd
 Strike set, and program chips that differ from it only in Darksoft's own 17 bytes; run in MAME 0.289 as
@@ -817,6 +861,10 @@ python3 tools/cps3table.py check <standard image>.bin <custom image>.bin
 It lists the instructions the program's own code flow reaches that the Custom image stores plain (a cart would
 execute garbage there), the stretches nothing refers to that it stores plain (dead unless something reaches
 them through a computed address), and what it stores XORed that is not an instruction.
+
+The two images must be 8 MB (one SIMM) or 16 MB (two); a file of another size is refused before anything is
+read. The files in `SIMM 1-2` of a Darksoft pack are 32 MB and hold half of every word of eight games, so they
+are not program images: give the pack and a bank instead, `check --pack "<pack>" --bank <0-7>`.
 
 ## 11. What the tool cannot promise
 

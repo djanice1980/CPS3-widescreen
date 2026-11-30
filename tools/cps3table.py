@@ -13,7 +13,8 @@ makes that table, and checks an existing one. It needs no play tracing and no em
     cps3table.py from-darksoft <pack dir> --bank N --out DIR [--game NAME]
     cps3table.py to-darksoft <set or plain image> --pack <pack dir> --bank N [--widescreen] [--write]
     cps3table.py copy-bank <pack dir> --pack <other pack dir> --bank N|all [--to-bank M] [--write]
-    cps3table.py to-mame <set> --out DIR [--mister] [--bios SET]
+    cps3table.py to-mame <set or pack dir> --out DIR [--bank N] [--gfx-variant TEXT] [--format mame|mister|both]
+                         [--mister] [--bios SET]
     cps3table.py pack-list <pack dir>
     cps3table.py slots --out <new pack dir> [--pack <pack dir>] --slot N=SOURCE ... [--widescreen N,N|all]
                        [--nos DIR] [--write]
@@ -109,9 +110,15 @@ the MiSTer core. It takes your official set, puts the widescreen patch in (it st
 program back encrypted with the game's key, as <out>/mame/<set>.zip under MAME's own chip names, with the
 graphics and the NO CD BIOS chip of your set. Darksoft's changes are NOT made here: his region change reads RAM
 that only his BIOS fills, and these emulators run the official BIOS, so the region stays where the official game
-reads it. --mister also writes <out>/mister with an MRA for Jotego's jtcps3 core and its zip. Not for Red Earth
-(its patch needs a second program SIMM that the Red Earth machine lacks) and not for 4rd Strike; the project's
-app makes those from a Darksoft pack. It needs cps3sets.py, darksoft.py and darksoft_gfx.py next to this tool.
+reads it. --format picks what is written: mame (the default), mister (<out>/mister with an MRA for Jotego's
+jtcps3 core and its zip) or both; --mister is the same as --format both. The source can also be a Darksoft pack
+with --bank N: his changes for his BIOS (region and no-CD literals, revision groups, the cart ID, the SIMM sum
+bytes) are taken out again first, so the program is the official one (plus the patch) for the official BIOS. The
+BIOS checks the game code in the cart ID, which he changes; the official code is put back, read from the BIOS
+chip of --bios when given (needed for New Generation, and for MiSTer, since a pack has no official BIOS). When a
+pack has several SIMM 5 files that differ for the bank, --gfx-variant says which. Not for Red Earth (its patch
+needs a second program SIMM that the Red Earth machine lacks) and not for 4rd Strike; the project's app makes
+those from a Darksoft pack. It needs cps3sets.py, darksoft.py and darksoft_gfx.py next to this tool.
 
 "slots" makes a NEW pack folder with the game of your choice in each of the eight slots (banks). The pack given
 with --pack is only read: the new folder starts as a copy of it (or, without --pack, as eight empty banks), and
@@ -249,6 +256,74 @@ def darksoft_changes(game, image):
                     if bytes(patched[k:k + 2]) != region:
                         out[BASE + a] = (int.from_bytes(region, 'big'), int.from_bytes(patched[k:k + 2], 'big'))
                 notes.append(f'cart ID at {BASE + off:08X}: CAP-{code.decode("ascii", "replace")} -> CAP-{new.decode()}')
+    return [(a, o, n) for a, (o, n) in sorted(out.items())], notes
+
+
+# The cart ID at 067FFFE0 matters at boot: the BIOS compares its first 8 bytes ("CAP-JJM-") with its own ID at 1FEC0
+# and stops at "There is not enough memory installed on the PCB" when they differ (the number after the second dash
+# is not compared). That is why his banks all say 33S-1, the code of his 3rd Strike BIOS. The whole ID of a revision,
+# by the widescreen patch made for it, where an official set of that revision was at hand (read from its program):
+OFFICIAL_CART_ID = {'bank5-sfiii-3rd-strike': b'33S-1', 'bank6-sfiii-makoto-fix': b'33S-2',
+                    'jojos-venture-990128': b'JJK-161', 'jojos-bizarre-adventure-990927': b'JJM-120',
+                    'jojos-bizarre-adventure-991015': b'JJM-121'}
+# and the game code of each key family, from those programs and their BIOSes. New Generation's is not known here: it
+# is read from the BIOS given (BIOS_ID in the decrypted BIOS).
+FAMILY_CODE = {'sfiii3': b'33S', 'jojo': b'JJK', 'jojoba': b'JJM'}
+BIOS_ID = 0x1FEC0
+
+
+def undo_darksoft_changes(game, image, patch=None, code=None):
+    """Darksoft's changes taken back out of a plain program of his kit, for the official BIOS: ([(address, his
+    halfword, official halfword)], [what they are]). The literals and the revision's halfwords by the rules above;
+    the cart ID: the official one of the revision (`patch`: the name of its widescreen patch) where it is known,
+    else the game code `code` (three letters) with his number after it; the sum bytes 067FEE07 and 06FFEE07 back
+    to 00, as every official program of these games has them."""
+    p16 = np.frombuffer(image, dtype='>u2')
+    out, notes = {}, []
+    w = (p16[0::2].astype(np.uint32) << 16) | p16[1::2]
+    for old, new in LITERALS.get(game, {}).items():
+        hits = [BASE + 4 * int(i) for i in np.nonzero(w == new)[0]]
+        for a in hits:
+            out[a], out[a + 2] = (new >> 16, old >> 16), (new & 0xFFFF, old & 0xFFFF)
+        if hits:
+            notes.append(f'{len(hits)} literal(s) {new:08X} -> {old:08X} (the {"region" if new == REGION_RAM else "no-CD flag"} '
+                         'read from the BIOS again) at ' + ', '.join(f'{a:08X}' for a in hits))
+    for group in REVISION.get(game, []):
+        if all(a - BASE < len(image) and int(p16[(a - BASE) // 2]) == his for a, _, his in group):
+            for a, old, his in group:
+                out[a] = (his, old)
+            notes.append(f'{len(group)} halfword(s) of this revision back to the official ones: '
+                         + ', '.join(f'{a:08X}' for a, _, _ in group))
+    official = OFFICIAL_CART_ID.get(patch) or (code + CART_ID[3:] if code else None)
+    for base in range(0, len(image), 0x800000):
+        off = base + 0x7FFFE0
+        if image[off:off + 4] != b'CAP-' or image[off + 4:off + 4 + len(CART_ID)] != CART_ID:
+            continue
+        if official is None:
+            notes.append(f'cart ID at {BASE + off:08X}: CAP-{CART_ID.decode()} left (the game code of this game is not '
+                         'known here)')
+            continue
+        now = bytes(image[off + 4:off + 4 + len(official)])
+        if now == official or now != CART_ID.ljust(len(official), b' '):
+            continue
+        for k in range(0, len(official) + 4, 2):
+            a = off + k
+            was = bytes(image[a:a + 2])
+            want = bytearray(was)
+            for j in (0, 1):
+                if 4 <= k + j < 4 + len(official):
+                    want[j] = official[k + j - 4]
+            if bytes(want) != was:
+                out[BASE + a] = (int.from_bytes(was, 'big'), int.from_bytes(want, 'big'))
+        notes.append(f'cart ID at {BASE + off:08X}: CAP-{now.decode()} -> CAP-{official.decode()}'
+                     + ('' if patch in OFFICIAL_CART_ID else ' (the game code the BIOS checks; the number after it is '
+                                                             'not known here, and the BIOS does not compare it)'))
+    for simm in (1, 2):
+        off = (simm - 1) * 0x800000 + SUM_BYTE
+        if off < len(image) and image[off] != 0:
+            a = BASE + off - 1
+            out[a] = (int(p16[(off - 1) // 2]), int(p16[(off - 1) // 2]) & 0xFF00)
+            notes.append(f'SIMM {simm} sum byte {BASE + off:08X}: {image[off]:02X} -> 00')
     return [(a, o, n) for a, (o, n) in sorted(out.items())], notes
 
 
@@ -763,6 +838,13 @@ def cmd_check(a):
         root = os.path.join(a.pack, 'SIMM 1-2')
         std, cus = read_program_bank(root, a.bank, 'Standard'), read_program_bank(root, a.bank, 'Custom')
     elif len(a.images) == 2:
+        for p in a.images:
+            size = os.path.getsize(p)
+            if size not in (SIMM, 2 * SIMM):
+                sys.exit(f'{p}: {size} bytes; a program image is 8 MB (one SIMM) or 16 MB (two)'
+                         + ('. This looks like a file of a Darksoft pack, which holds half of every word of eight '
+                            'games: give the pack folder and a bank instead (--pack DIR --bank N)'
+                            if size == 4 * SIMM else ''))
         std, cus = open(a.images[0], 'rb').read(), open(a.images[1], 'rb').read()
     else:
         sys.exit('check: give a Standard and a Custom image, or --pack and --bank')
@@ -1091,7 +1173,7 @@ NO_MAME_SET = {
     'bank7-sfiii-4rd-strike': '4rd Strike is a hack with graphics of its own, not an official set: the app of this '
                               'project makes its MAME and MiSTer files from a Darksoft pack (README, "MAME").',
 }
-MISTER_TEXT = """Widescreen CPS3 game for MiSTer (Jotego's jtcps3 core), made by tools/cps3table.py from your own official set
+MISTER_TEXT = """Widescreen CPS3 game for MiSTer (Jotego's jtcps3 core), made by tools/cps3table.py from your own set or pack
 
 Copy the folders to the MiSTer SD card root (/media/fat):
     _Arcade/_CPS3 Widescreen/*.mra   -> /media/fat/_Arcade/_CPS3 Widescreen/
@@ -1101,8 +1183,8 @@ in beta it also needs jtbeta.zip in games/mame, the same as his own CPS3 MRAs. T
 your normal CPS3 zips stay untouched.
 
 The program is the official one with the widescreen patch and nothing else: the region is read from the BIOS, so
-the core's "BIOS region" setting works as for the unpatched game. Turn widescreen on in the game's service menu:
-SCREEN MODE, then save.
+the core's "BIOS region" setting works as for the unpatched game. (From a Darksoft pack, his changes for his BIOS
+are taken out first.) Turn widescreen on in the game's service menu: SCREEN MODE, then save.
 
 The MRA follows Jotego's published CPS3 MRAs (same header, ROM order and interleave); the tool checked that it
 assembles to the program it was made from. It has not been run on a MiSTer.
@@ -1128,12 +1210,101 @@ def find_bios(path, family, C):
     return None
 
 
+def pack_gfx_for(pack, bank, variant):
+    """The bank's graphics chips; where the pack has several files for a SIMM and no variant is named, the files
+    must hold the same bytes for this bank."""
+    d = os.path.join(pack, 'SIMM 3-6')
+    stem = 'SIMM5_Final'
+    vs = sorted(f[len(stem):-4] for f in (os.listdir(d) if os.path.isdir(d) else [])
+                if f.startswith(stem) and f.endswith('.bin'))
+    if variant is not None or len(vs) < 2:
+        return pack_gfx(pack, bank, variant)
+    chips = [pack_gfx(pack, bank, v) for v in vs]
+    if any(c != chips[0] for c in chips[1:]):
+        sys.exit(f'to-mame: the pack has several SIMM 5 files and they differ in bank {bank}: say which with '
+                 '--gfx-variant (' + ', '.join(f'"{v}"' for v in vs) + ')')
+    print(f'graphics: the pack\'s SIMM 5 files ({", ".join(vs)}) hold the same bytes for bank {bank}')
+    return chips[0]
+
+
+def pack_for_mame(a, C):
+    """(plain program with the widescreen patch, the patch, the graphics chips) from bank --bank of a Darksoft pack:
+    his program with his changes for his BIOS taken out again."""
+    if a.game or a.rev:
+        sys.exit('to-mame: --game and --rev are for a MAME set; a bank of a pack says what it is itself')
+    if a.bank is None or not 0 <= a.bank < NBANK:
+        sys.exit('to-mame: a Darksoft pack needs --bank, 0 to 7')
+    std = pack_program(a.source, a.bank, 'Standard')
+    print(f'{a.source}, bank {a.bank}: the Standard SH2 program')
+    found = None
+    patches = load_patches(a.patches or PATCH_DIR) if os.path.isdir(a.patches or PATCH_DIR) else []
+    for patch in patches:
+        state, _ = patch_state(std, patch[2])
+        if state in ('fits', 'applied'):
+            found = patch, state
+            break
+    if found is None:
+        sys.exit(f'to-mame: no widescreen patch fits bank {a.bank}, and none is in it; nothing written (to-mame makes '
+                 'the widescreen games only, and 2nd Impact has a wide screen setting of its own; pack-list says what '
+                 'each bank holds)')
+    (name, label, runs), state = found
+    print(f'widescreen patch: {name} ' + ('is already in this program' if state == 'applied' else 'fits this program')
+          + f' (made for {label})')
+    if name not in MAME_SETS:
+        sys.exit(f'to-mame: {NO_MAME_SET[name]} Nothing written')
+    game = MAME_SETS[name]['key']
+    code = FAMILY_CODE.get(game)
+    bios = find_bios(a.bios, game, C) if a.bios else None
+    if bios:
+        bid = C.crypt_words(bios[1], 0, game)[BIOS_ID:BIOS_ID + 8]
+        if bid[:4] == b'CAP-' and bid[7:8] == b'-':
+            code = bid[4:7]
+    if code is None:
+        sys.exit(f'to-mame: the BIOS checks the game code in the program\'s cart ID, and the code of '
+                 f'{GAMES[game][0]} is not known here: name a set of yours with its NO CD BIOS chip with --bios, and '
+                 'the code is read from that chip')
+    changes, notes = undo_darksoft_changes(game, std, name, code)
+    print(f"Darksoft's changes for his BIOS taken out: {len(changes)} halfwords"
+          + (' (none found)' if not changes else ''))
+    for line in notes:
+        print('  ' + line)
+    plain = bytearray(with_changes(std, 'plain', changes))
+    if patch_state(bytes(plain), runs)[0] != state:
+        sys.exit(f'to-mame: {name} no longer fits once his changes are out; nothing written')
+    if state == 'fits':
+        for off, _, new, _ in runs:
+            plain[off:off + len(new)] = new
+        print(f'  applied: {sum(len(new) for _, _, new, _ in runs)} bytes at {len(runs)} places')
+    return bytes(plain), (name, label, runs), pack_gfx_for(a.source, a.bank, a.gfx_variant)
+
+
+def is_pack(path):
+    return os.path.isdir(os.path.join(path, 'SIMM 1-2'))
+
+
 def cmd_to_mame(a):
-    """An official set with the widescreen patch as a MAME NO CD set, and with --mister as MiSTer files."""
+    """An official set, or a bank of a Darksoft pack, with the widescreen patch as a MAME NO CD set and as MiSTer
+    files (--format)."""
     try:
         import cps3sets as C
     except ImportError as e:
         sys.exit(f'to-mame needs cps3sets.py, darksoft.py and darksoft_gfx.py next to this tool ({e})')
+    fmt = a.format or ('both' if a.mister else 'mame')
+    if a.format and a.mister and a.format != 'both':
+        sys.exit('to-mame: --mister is --format both; leave one of them out')
+    if is_pack(a.source):
+        plain, (name, label, runs), gfx = pack_for_mame(a, C)
+        conf = MAME_SETS[name]
+        fam = conf['key']
+        bios_from = a.bios
+        write_set(a, C, plain, name, conf, fam, gfx, bios_from, fmt,
+                  title=conf['title'] + f' [Darksoft pack, bank {a.bank}]',
+                  origin=f'tools/cps3table.py from bank {a.bank} of your\n     Darksoft pack: his program with his changes '
+                         'for his BIOS taken out and the widescreen patch, the region read from the BIOS')
+        return
+    if a.bank is not None or a.gfx_variant is not None:
+        sys.exit(f'to-mame: --bank and --gfx-variant are for a Darksoft pack, and {a.source} is not one (no "SIMM 1-2" '
+                 'in it)')
     pre, stored = read_set(a.source, a.rev)
     game = a.game or pre
     if game not in GAMES:
@@ -1161,6 +1332,15 @@ def cmd_to_mame(a):
     plain = bytes(plain)
     print(f'  applied: {sum(len(new) for _, _, new, _ in runs)} bytes at {len(runs)} places. Darksoft\'s changes '
           'are not made: the region is read from the BIOS, as in the official game')
+    write_set(a, C, plain, name, conf, fam, read_gfx_chips(a.source), a.bios or a.source, fmt,
+              title=conf['title'] + ' [official program]',
+              origin='tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the '
+                     'region read from the BIOS')
+
+
+def write_set(a, C, plain, name, conf, fam, gfx, bios_from, fmt, title, origin):
+    """The MAME set (fmt 'mame' or 'both') and the MiSTer files (fmt 'mister' or 'both') of a plain program with
+    the widescreen patch in it. bios_from: where to look for the NO CD BIOS chip (None: nowhere)."""
     simms = C.MACHINES[fam]
     if 2 in simms and len(plain) < 2 * SIMM:
         sys.exit(f'to-mame: MAME set {conf["mame"]} has two program SIMMs and this set holds one')
@@ -1170,24 +1350,29 @@ def cmd_to_mame(a):
         if simm in simms:
             for i in range(4):
                 files[f'{fam}-simm{simm}.{i}'] = lanes[(simm - 1) * 0x200000:simm * 0x200000, i].tobytes()
-    gfx = read_gfx_chips(a.source)
     for simm, n in simms.items():
         for i in range(n if simm > 2 else 0):
             if (simm, i) not in gfx:
                 sys.exit(f'to-mame: the set has no graphics chip simm{simm}.{i}, which MAME set {conf["mame"]} needs')
             files[f'{fam}-simm{simm}.{i}'] = gfx[(simm, i)]
-    bios = find_bios(a.bios or a.source, fam, C)
+    bios = find_bios(bios_from, fam, C) if bios_from else None
+    ones = ', '.join(f'{v[1]}' for v in C.BIOSES.values() if v[0] == fam)
     if bios:
         crc, data, member = bios
         files[C.BIOS_NAME[fam]] = data
-        print(f'BIOS: {member} from {a.bios or a.source} ({C.BIOSES[crc][1]}), written as {C.BIOS_NAME[fam]}')
-    elif a.mister:
-        sys.exit(f'to-mame: no NO CD BIOS chip of this game in {a.bios or a.source}; the MiSTer files need one. '
-                 'Name a set of yours that has it with --bios (' + ', '.join(
-                     f'{v[1]}' for v in C.BIOSES.values() if v[0] == fam) + ')')
+        print(f'BIOS: {member} from {bios_from} ({C.BIOSES[crc][1]}), written as {C.BIOS_NAME[fam]}')
+    elif fmt != 'mame':
+        sys.exit(f'to-mame: no NO CD BIOS chip of this game in {bios_from}; the MiSTer files need one. Name a set of '
+                 f'yours that has it with --bios ({ones})' if bios_from else
+                 'to-mame: the MiSTer files need the NO CD BIOS chip of this game, and a Darksoft pack has none (his '
+                 f'BIOS is his own): name a MAME set of yours that has it with --bios ({ones})')
+    elif bios_from:
+        print(f'BIOS: none in {bios_from}; the set is written without one, and MAME then takes the BIOS chip from '
+              'your own set of the game (give both folders in -rompath), or name a set with --bios')
     else:
-        print(f'BIOS: none in {a.bios or a.source}; the set is written without one, and MAME then takes the BIOS '
-              'chip from your own set of the game (give both folders in -rompath), or name a set with --bios')
+        print('BIOS: none (a Darksoft pack has none of the official ones); the set is written without one, and MAME '
+              'then takes the BIOS chip from your own set of the game (give both folders in -rompath), or name a set '
+              'with --bios')
     # the chips must decrypt back to the patched program
     for simm in (1, 2):
         if simm in simms:
@@ -1196,22 +1381,22 @@ def cmd_to_mame(a):
                 enc[i::4] = files[f'{fam}-simm{simm}.{i}']
             if C.crypt_words(bytes(enc), BASE + (simm - 1) * SIMM, fam) != plain[(simm - 1) * SIMM:simm * SIMM]:
                 sys.exit('to-mame: internal check failed (the chips do not decrypt to the program); nothing written')
-    d = os.path.join(a.out, 'mame')
-    os.makedirs(d, exist_ok=True)
-    zip_path = os.path.join(d, conf['mame'] + '.zip')
-    C.write_zip(zip_path, files)
-    print(f'written: {zip_path} ({len(files)} chips; MAME set {conf["mame"]})')
-    print('to run it (its OWN nvram folder matters: MAME keeps a copy of the program SIMMs in nvram/<set> and boots '
-          'from that copy afterwards, so a folder shared with the unpatched game runs whichever was there first):')
-    print(f'  mame {conf["mame"]} -rompath "{d}" -nvram_directory "{d}/nvram"')
-    print('MAME says the program chips have wrong checksums; that is expected. Widescreen: service menu (F2), '
-          'SCREEN MODE, WIDE, save.')
-    if not a.mister:
+    if fmt != 'mister':
+        d = os.path.join(a.out, 'mame')
+        os.makedirs(d, exist_ok=True)
+        zip_path = os.path.join(d, conf['mame'] + '.zip')
+        C.write_zip(zip_path, files)
+        print(f'written: {zip_path} ({len(files)} chips; MAME set {conf["mame"]})')
+        print('to run it (its OWN nvram folder matters: MAME keeps a copy of the program SIMMs in nvram/<set> and '
+              'boots from that copy afterwards, so a folder shared with the unpatched game runs whichever was there '
+              'first):')
+        print(f'  mame {conf["mame"]} -rompath "{d}" -nvram_directory "{d}/nvram"')
+        print('MAME says the program chips have wrong checksums; that is expected. Widescreen: service menu (F2), '
+              'SCREEN MODE, WIDE, save.')
+    if fmt == 'mame':
         return
-    g = dict(conf, prefix=fam, machine=fam, bank=None, buttons=getattr(C, conf['buttons']),
-             title=conf['title'] + ' [official program]')
+    g = dict(conf, prefix=fam, machine=fam, bank=None, buttons=getattr(C, conf['buttons']), title=title)
     zname = conf['id'] + '.zip'
-    origin = f'tools/cps3table.py from your own\n     set: the official program with the widescreen patch, the region read from the BIOS'
     stream = C.assemble(C.mra_text(g, zname, fam, files, '0' * 32, origin), lambda n, _z: files[n])
     text = C.mra_text(g, zname, fam, files, C.md5(stream), origin)
     h = stream[:32]
@@ -1831,13 +2016,18 @@ def main(argv=None):
     cb.add_argument('--to-gfx-variant', help='which SIMM 5 file of --pack when it has several (default: as the source)')
     cb.add_argument('--write', action='store_true', help='really write into --pack (without it: a dry run)')
     cb.set_defaults(func=cmd_copy_bank)
-    tm = sub.add_parser('to-mame', help='an official set with the widescreen patch as a MAME set and MiSTer files')
-    tm.add_argument('source', help='your MAME set of the game (.zip or folder)')
+    tm = sub.add_parser('to-mame', help='an official set or a bank of a Darksoft pack with the widescreen patch as a '
+                                        'MAME set and MiSTer files')
+    tm.add_argument('source', help='your MAME set of the game (.zip or folder), or a Darksoft pack folder with --bank')
     tm.add_argument('--out', required=True, help='the folder to write into')
     tm.add_argument('--game', choices=sorted(GAMES))
     tm.add_argument('--rev', help='which revision, when the set holds several')
+    tm.add_argument('--bank', type=int, help='the bank of the pack, 0 to 7')
+    tm.add_argument('--gfx-variant', help='which SIMM 5 file of the pack when it has several that differ in the bank')
     tm.add_argument('--bios', help='a set of yours to take the NO CD BIOS chip from, when the source has none')
-    tm.add_argument('--mister', action='store_true', help='also write the MiSTer files (MRA and zip)')
+    tm.add_argument('--format', choices=['mame', 'mister', 'both'],
+                    help='what to write: the MAME set, the MiSTer files (MRA and zip) or both (default: mame)')
+    tm.add_argument('--mister', action='store_true', help='the same as --format both')
     wide(tm, apply=False)
     tm.set_defaults(func=cmd_to_mame)
     pl = sub.add_parser('pack-list', help='say what each bank of a Darksoft pack holds')
