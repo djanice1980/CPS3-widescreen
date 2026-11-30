@@ -333,6 +333,9 @@ The MRAs use the same header, ROM order and interleave as Jotego's published CPS
   were not run here.
 - Some non-fight screens (continue, game over, results, a few intro scenes) are still drawn at 4:3 width, with
   black side bars or an offset picture.
+- JoJo HFTF in WIDE, both revisions: on the title screen that comes up after a game (PUSH START BUTTON, with
+  credits left) the strips to the left and right of the 4:3 title picture are not cleared: stray tiles on the
+  left, a checker pattern on the right. It is only that screen, and nothing about play. Not fixed.
 - 3rd Strike, Makoto Fix and 4rd Strike in WIDE: the label of a timed super art (such as Yun's Genei-Jin) now
   moves with the gauge, but this fix was not replayed in MAME (it needs that character with a full gauge). The
   bonus stage's score digits may still sit at their 4:3 column (seen in the source, not tried).
@@ -777,7 +780,20 @@ with Darksoft's changes (the form they have in a bank of his pack):
   the whole program, as it must, and both games read eight halfwords of their own code at task start, as the
   old revisions do.
 
-Not tested: a real board, and MAME's ordinary machines (the sets at hand have no NO CD BIOS of these games).
+The same two games on MAME's ordinary machines, where the real key decrypts everything (sets `jojon` and
+`jojobanr1`), as the sets `cps3table.py to-mame` writes: the official program with the patch, no Darksoft
+changes, the region read from the BIOS. The BIOS was each game's own Japan CD BIOS (for JoJo's Venture the one
+of a real cart; its dump is MAME's `jojo_japan` chip to the byte and decrypts with the JoJo key), in a
+test-only copy made NO CD. A CD BIOS stops at "CD-ROM is not set"; the CD and the NO CD BIOS chips of 3rd
+Strike and of 2nd Impact differ, the region byte apart, in bit 0 of the byte at 0001FECC, and with that one
+bit set the JoJo BIOS starts the game.
+
+- SCREEN MODE on NORMAL: the widescreen set is picture for picture the official program, 84 of 84 pictures per
+  game over a scripted 1P and 2P game.
+- SCREEN MODE sets to WIDE in the Japanese service menu and is saved; the same games and the ten test-menu
+  scripts then run 495 pixels wide.
+
+Not tested: a real board.
 
 ### Corrections to the Darksoft files
 
