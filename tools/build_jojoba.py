@@ -94,7 +94,10 @@ GAMES = {
                     SCHED_PASS=0x020167D0, CAMERA=0x06176C02, SCROLL_PUBLISH=0x061BE49C, SCROLL_RESET=0x061BE35E,
                     SET_MODE=0x061C66A0,
                     REGION=0x0205BFDC, CFG_WIDE=0x0205C057, CFG_SNAP=0x0205C027, EE_WIDE=0x0205C087,
-                    PRINT_EN=0x061C188C, PRINT_JP=0x061C24CC, EE_LOAD=0x061B7AA4),
+                    PRINT_EN=0x061C188C, PRINT_JP=0x061C24CC, EE_LOAD=0x061B7AA4,
+                    # 01 from just before MODE SELECT comes up until the fight starts, 00 otherwise (MAME: logged
+                    # every frame over two games; 00 at 255 other moments of the attract loop and a played game)
+                    SELECT_FLAG=0x02033A58),
         menu=dict(
             # the service menu's game settings (task at 0619DAF8): its tables, extended by SCREEN MODE (item id 7)
             # before EXIT. The menu reads them through these literals; the RAM tables (initialised data, ROM image
@@ -137,6 +140,9 @@ GAMES = {
             0x06200EA8: (0x0616C302, '_wide_scroll_reset'),
             0x06200EA0: (0x0617464C, '_wide_set_screen_mode'),
             0x06200EF4: (0x0616C704, '_wide_ss_base'),
+            # the literal that gives an object of SELECT YOUR HERO its routine: in MAME this routine's address is
+            # in the object list on that screen and at no other of 259 recorded moments
+            0x060B2C14: (0x060B232A, '_wide_select'),
         },
         window_row7=0x061ED310 + 7 * 18,
         mem_halt=0x0616841E,
@@ -144,7 +150,7 @@ GAMES = {
                     SCHED_PASS=0x020123B4, CAMERA=0x06128E82, SCROLL_PUBLISH=0x0616C440, SCROLL_RESET=0x0616C302,
                     SET_MODE=0x0617464C,
                     REGION=0x02054814, CFG_WIDE=0x02054897, CFG_SNAP=0x02054867, EE_WIDE=0x020548C7,
-                    PRINT_EN=0x0616F830, PRINT_JP=0x06170470, EE_LOAD=0x06165B40),
+                    PRINT_EN=0x0616F830, PRINT_JP=0x06170470, EE_LOAD=0x06165B40, SELECT_OBJ=0x060B232A),
         # the same menu as HFTF (task 0614CECC, same text), 8 regions; its ROM tables are packed at odd addresses
         menu=dict(
             data_rom=0x061FA890 - 0x0200B8E4,
@@ -210,7 +216,8 @@ GAMES = {
                 'EE_LOAD': 0x061B7BFC,
                 'CFG_WIDE': 0x0205C057,
                 'CFG_SNAP': 0x0205C027,
-                'EE_WIDE': 0x0205C087},
+                'EE_WIDE': 0x0205C087,
+                'SELECT_FLAG': 0x02033A58},
      'menu': {'regions': 9,
               'items': 7,
               'data_rom': 0x04262594,
@@ -259,7 +266,8 @@ GAMES = {
                   0x0620140C: (0x0616C89C, '_wide_scroll_publish'),
                   0x062013FC: (0x0616C75E, '_wide_scroll_reset'),
                   0x062013F4: (0x06174AAC, '_wide_set_screen_mode'),
-                  0x06201448: (0x0616CB60, '_wide_ss_base')},
+                  0x06201448: (0x0616CB60, '_wide_ss_base'),
+                  0x060B2E14: (0x060B252A, '_wide_select')},
      'window_row7': 0x061ED8CA,
      'mem_halt': 0x0616884A,
      'header': {'CAMERA_X': 0x0202D058,
@@ -277,7 +285,8 @@ GAMES = {
                 'EE_LOAD': 0x06165F6C,
                 'CFG_WIDE': 0x0205743B,
                 'CFG_SNAP': 0x0205740B,
-                'EE_WIDE': 0x0205746B},
+                'EE_WIDE': 0x0205746B,
+                'SELECT_OBJ': 0x060B252A},
      'menu': {'regions': 8,
               'items': 7,
               'data_rom': 0x041EF4E8,
@@ -322,6 +331,9 @@ def compile_and_link(out_dir, G, defines):
     hdr = [f'/* {G["name"]}: game.h, written by tools/build_jojoba.py */']
     hdr += [f'#define G_{k} 0x{v:08X}' for k, v in sorted(G['header'].items())]
     hdr += [f'#define G_HAS_MENU {1 if G["menu"] else 0}']
+    # how the game says that its select screens are up (the black bars leave them alone): a flag in RAM, or an
+    # object routine of the screen that the module wraps (in 'pointers'); 0: the game has neither
+    hdr += [f'#define G_{k} 0' for k in ('SELECT_FLAG', 'SELECT_OBJ') if k not in G['header']]
     c = open(os.path.join(ROOT, G.get('src', 'src/jojoba/wide.c'))).read()
     inc = '#include "game.h"'
     assert c.count(inc) == 1

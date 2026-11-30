@@ -262,7 +262,7 @@ def main():
     N['window_row7'] = hits[0]
     N['mem_halt'] = code(G['mem_halt'], 'memory check halt')
     H = {}
-    CODE = ('CAMERA', 'SCROLL_PUBLISH', 'SCROLL_RESET', 'SET_MODE', 'PRINT_EN', 'PRINT_JP', 'EE_LOAD')
+    CODE = ('CAMERA', 'SCROLL_PUBLISH', 'SCROLL_RESET', 'SET_MODE', 'PRINT_EN', 'PRINT_JP', 'EE_LOAD', 'SELECT_OBJ')
     for k, v in G['header'].items():
         if k in CODE:
             H[k] = code(v, k)

@@ -14,6 +14,11 @@
  *    its screen shake uses): +56 outside fights; in a fight the view follows the camera but stops at the
  *    stage edges, so the extra width shows real stage instead of whatever lies past the stage's end.
  *
+ *  - outside fights the two side margins are covered with black (bar_entry below): what a background layer
+ *    holds past the 4:3 picture is not meant to be seen, and on most screens it is leftover tiles or a
+ *    picture that ends short on one side. The screens whose background does fill the width, the mode and
+ *    character select, are left alone.
+ *
  * Fights play exactly as in 4:3 (camera, limits and collisions are untouched); only what is drawn moves.
  * Wide mode is the SCREEN MODE item added to the service menu's game settings, read once at each boot.
  */
@@ -42,6 +47,9 @@ typedef unsigned long u32;
 #define WIDE_ON     (WIDE_FLAG == WIDE_MARK)
 #define CAM_LIVE    (*(volatile u8*)0x0207C001)  /* frames the fight camera counts as running */
 #define CAM_POS     (*(volatile u8*)0x0207C002)  /* next slot in CAM_HIST */
+#define SEL_LIVE    (*(volatile u8*)0x0207C003)  /* frames the select screen counts as up (wide_select) */
+#define BAR_PEN     (*(volatile u8*)0x0207C009)  /* the pen the bar character is drawn with now; 0: it is not drawn */
+#define BAR_SLOT    (*(volatile u8*)0x0207C00A)  /* which of bar_slots holds it */
 #define CAM_LAG     0                            /* camera frames between the camera and the picture */
 #define SHIFT_NOW   (*(volatile s16*)0x0207C004) /* the world shift used this frame (for tests) */
 #define TEXT_DIRTY  (*(volatile u8*)0x0207C008)  /* the shadow was drawn into (copy B's dispatchers set it too) */
@@ -61,12 +69,33 @@ typedef unsigned long u32;
 #define BLANK       0x00200000                   /* the tile the game clears the map with */
 #define SHIFT_TILES 7
 #define HALF        56                           /* (496 - 384) / 2 */
+/*
+ * For the black bars. Text RAM plane 2 is the characters: 512 of 64 bytes, 8 rows of 4 halfwords, two pixels (4
+ * bits each) in the low byte of a halfword. Text RAM keeps the low byte of every halfword only, so a map entry
+ * is two bytes: the low 8 bits of the character number, and palette << 1 | the character number's bit 8. The 16
+ * text palettes are 256 entries of the color RAM from 040AFC00 (found by drawing solid characters under every
+ * palette in MAME and reading the colors back: 205 of 205 and 208 of 208 agreed in the two games). Pen 0 is
+ * transparent.
+ */
+#define TEXT_CHARS  0x25048000
+#define TEXT_COLORS ((volatile u16*)0x240AFC00)
+#define BAR_PAL     11                           /* palette 11, pen 2: black at each of 82 moments looked at */
+#define BAR_INK     2
+#define BAR_SLOTS   12
 
 typedef s32 (*method)(s32, s32, s32, s32);
 #define ORIG_CAMERA         ((method)G_CAMERA)
 #define ORIG_SCROLL_PUBLISH ((method)G_SCROLL_PUBLISH)
 #define ORIG_SCROLL_RESET   ((method)G_SCROLL_RESET)
 #define ORIG_SET_MODE       ((method)G_SET_MODE)
+
+#if G_SELECT_OBJ != 0
+/* the character select: an object of it runs through this once a frame for as long as the screen is up */
+s32 wide_select(s32 a, s32 b, s32 c, s32 d) {
+    SEL_LIVE = 4;
+    return ((method)G_SELECT_OBJ)(a, b, c, d);
+}
+#endif
 
 /* camera task method: run it, then keep its x */
 s32 wide_camera(s32 a, s32 b, s32 c, s32 d) {
@@ -205,6 +234,9 @@ s32 wide_boot_load(s32 a, s32 b, s32 c, s32 d) {
     s32 r = ((method)G_EE_LOAD)(a, b, c, d);
     CAM_LIVE = 0;
     CAM_POS = 0;
+    SEL_LIVE = 0;
+    BAR_PEN = 0;
+    BAR_SLOT = 0;
     TEXT_DIRTY = 1;
     WIDE_FLAG = (EE_WIDE & 1) ? WIDE_MARK : 0;
     return r;
@@ -236,21 +268,152 @@ s32 wide_ss_base(s32 task, s32 plane) {
 }
 
 /*
+ * Characters the bar may be drawn in: empty in both games at most moments looked at, but not at all of them
+ * (JoJo's Venture loads a font over 1B8 before its demo fight), so the slot is chosen as the game runs.
+ */
+static const u16 bar_slots[BAR_SLOTS] = {
+    0x19E, 0x19D, 0x19F, 0x18E, 0x18D, 0x18F, 0x1B8, 0x0FF, 0x0CE, 0x0BB, 0x0AB, 0x09B
+};
+
+static volatile u16 *bar_chars(s32 slot) {
+    return (volatile u16 *)(TEXT_CHARS + bar_slots[slot] * 64);
+}
+
+/* take the bar out of its character: the slot is empty again, as the game left it */
+static void bar_drop(void) {
+    volatile u16 *chr;
+    u16 own;
+    s32 i;
+    if (BAR_PEN == 0 || BAR_SLOT >= BAR_SLOTS) {
+        BAR_PEN = 0;
+        return;
+    }
+    chr = bar_chars(BAR_SLOT);
+    own = (u16)(BAR_PEN * 0x11);
+    for (i = 0; i < 32; i++) {
+        if (chr[i] != own) {
+            break;
+        }
+    }
+    if (i == 32) {
+        for (i = 0; i < 32; i++) {
+            chr[i] = 0;
+        }
+    }
+    BAR_PEN = 0;
+}
+
+/*
+ * The map entry that shows as a solid black tile, or 0 when there is none to be had this frame. Nothing of the
+ * game is relied on or changed for good: the color must be black in the color RAM right now (palette 11 pen 2 as
+ * a rule, else the first black one), and the character must be empty or hold the bar already. A slot the game has
+ * put a character of its own in is passed over; wide_text_frame gives a slot up when the game shows that character
+ * (it would be a blank the game draws on purpose), and bar_drop empties it when the bars go.
+ */
+static u32 bar_entry(void) {
+    volatile u16 *chr;
+    volatile u16 *col = TEXT_COLORS;
+    s32 p, k, i, found, need, t, slot;
+    u16 v, own, h;
+    p = BAR_PAL;
+    k = BAR_INK;
+    found = (col[p * 16 + k] & 0x7FFF) == 0;
+    for (p = found ? p : 0; !found && p < 16; p++) {
+        for (k = 1; k < 16; k++) {
+            if ((col[p * 16 + k] & 0x7FFF) == 0) {
+                found = 1;
+                break;
+            }
+        }
+        if (found) {
+            break;
+        }
+    }
+    if (!found) {
+        bar_drop();
+        return 0;
+    }
+    v = (u16)(k * 0x11);
+    if (BAR_PEN != 0 && BAR_PEN != k) {
+        bar_drop();
+    }
+    own = (u16)(BAR_PEN * 0x11);
+    slot = BAR_SLOT < BAR_SLOTS ? BAR_SLOT : 0;
+    for (t = 0; t < BAR_SLOTS; t++) {
+        chr = bar_chars(slot);
+        need = 0;
+        for (i = 0; i < 32; i++) {
+            h = chr[i];
+            if (h != v) {
+                if (h != 0 && !(BAR_PEN != 0 && slot == BAR_SLOT && h == own)) {
+                    break;
+                }
+                need = 1;
+            }
+        }
+        if (i == 32) {
+            if (need) {
+                for (i = 0; i < 32; i++) {
+                    chr[i] = v;
+                }
+            }
+            BAR_SLOT = (u8)slot;
+            BAR_PEN = (u8)k;
+            return ((u32)(bar_slots[slot] & 0xFF) << 16) | ((u32)p << 1) | (bar_slots[slot] >> 8);
+        }
+        /* the game has a character here: the bar is not in this slot (any more) */
+        if (slot == BAR_SLOT) {
+            BAR_PEN = 0;
+            own = 0;
+        }
+        slot = slot + 1 < BAR_SLOTS ? slot + 1 : 0;
+    }
+    return 0;
+}
+
+/* are the black bars wanted: not in a fight, and not on the select screens */
+static s32 bars_wanted(void) {
+    if (CAM_LIVE != 0 || SEL_LIVE != 0) {
+        return 0;
+    }
+#if G_SELECT_FLAG != 0
+    if (*(volatile u8 *)G_SELECT_FLAG != 0) {
+        return 0;
+    }
+#endif
+    return 1;
+}
+
+/*
  * At the end of the task scheduler's first pass in a frame (all tasks have run), and after any later pass that drew
  * text (some screens' tasks draw late in the frame): the shadow to text RAM.
  * A line drawn with row scroll r shows tile column c at x = 8c - r (mod 512); in 4:3 the columns from r/8 to
  * (r+383)/8 are (at least partly) on screen. Those go 7 columns right; the rest are blanked. A row takes the
- * columns any of its 8 lines shows.
+ * columns any of its 8 lines shows. Of the rest, the 7 columns after the text and the 7 before it are the side
+ * margins of the wide screen: outside fights they get the black tile.
  */
 void wide_text_frame(void) {
     const u32 *src;
     volatile u32 *dst;
     volatile u16 *rs;
-    s32 row, i, r, rmin, rmax, c, n, k;
+    s32 row, i, r, rmin, rmax, c, n, k, j, rest, clash;
+    u32 bar, e, key;
     if (!WIDE_ON || (SCHED_PASS != 0 && !TEXT_DIRTY)) {
         return;
     }
     TEXT_DIRTY = 0;
+    bar = 0;
+    if (bars_wanted()) {
+        bar = bar_entry();
+    } else {
+        bar_drop();
+    }
+    if (SCHED_PASS == 0 && SEL_LIVE != 0) {
+        SEL_LIVE--;
+    }
+    /* a map entry of the game that names the bar character (compare the character number, not the palette) */
+    key = bar & 0x00FF0001;
+    clash = 0;
     src = (const u32 *)SHADOW;
     dst = (volatile u32 *)TEXT_MAP;
     for (row = 0; row < ROWS; row++) {
@@ -273,14 +436,25 @@ void wide_text_frame(void) {
             n = 64;
         }
         for (k = 0; k < n; k++) {
-            dst[(c + SHIFT_TILES) & 63] = src[c];
+            e = src[c];
+            if (bar != 0 && (e & 0x00FF0001) == key) {
+                clash = 1;
+            }
+            dst[(c + SHIFT_TILES) & 63] = e;
             c = (c + 1) & 63;
         }
-        for (; k < 64; k++) {
-            dst[(c + SHIFT_TILES) & 63] = BLANK;
+        rest = 64 - n;
+        for (j = 0; k < 64; k++, j++) {
+            dst[(c + SHIFT_TILES) & 63] = (bar != 0 && (j < SHIFT_TILES || j >= rest - SHIFT_TILES)) ? bar : BLANK;
             c = (c + 1) & 63;
         }
         src += 64;
         dst += 64;
+    }
+    if (clash) {
+        /* the game draws this character itself, as a blank: give it back and try the next one next frame */
+        bar_drop();
+        BAR_SLOT = (u8)(BAR_SLOT + 1 < BAR_SLOTS ? BAR_SLOT + 1 : 0);
+        TEXT_DIRTY = 1;
     }
 }

@@ -333,9 +333,18 @@ The MRAs use the same header, ROM order and interleave as Jotego's published CPS
   were not run here.
 - Some non-fight screens (continue, game over, results, a few intro scenes) are still drawn at 4:3 width, with
   black side bars or an offset picture.
-- JoJo HFTF in WIDE, both revisions: on the title screen that comes up after a game (PUSH START BUTTON, with
-  credits left) the strips to the left and right of the 4:3 title picture are not cleared: stray tiles on the
-  left, a checker pattern on the right. It is only that screen, and nothing about play. Not fixed.
+- JoJo's Venture and JoJo HFTF in WIDE, all four revisions: up to v1.6.0 the strips to the left and right of
+  the 4:3 picture showed whatever a background layer held there on screens that are not a fight. On HFTF's
+  title screen after a game that was stray tiles on the left and a checker pattern on the right; on the score
+  ranking the background ran to the right edge and left a black strip on the left, so the screen looked off
+  center. Fixed in v1.6.1: outside fights both strips are black now (see
+  [the JoJo section](#jojos-venture-and-jojos-bizarre-adventure-heritage-for-the-future)). What is left:
+  - While a super move freezes the fight (the flash with the character's face), the picture is 4:3 in the
+    middle with the black strips, as it was centered before, and goes wide again when the fight goes on.
+  - JoJo's Venture, the introduction before a fight: the game's black letterbox blocks are 384 pixels wide, so
+    a bit of the background shows past their ends in the corners of the wide picture.
+  - If the game scrolls a text row by a number of pixels that is not a multiple of 8, up to 7 pixels beside a
+    strip can stay uncovered on that row. Not seen in the test runs.
 - 3rd Strike, Makoto Fix and 4rd Strike in WIDE: the label of a timed super art (such as Yun's Genei-Jin) now
   moves with the gauge, but this fix was not replayed in MAME (it needs that character with a full gauge). The
   bonus stage's score digits may still sit at their 4:3 column (seen in the source, not tried).
@@ -709,6 +718,21 @@ machine code, with the addresses found by tracing the games in MAME.
   out of that window and showed a black block 31 to 48 pixels wide. On this stage the view now stays inside
   the window, so at the ends it shows a little of what the game draws past the 4:3 edge, and the fighters stop
   40 to 48 pixels short of the screen edge.
+- **Side strips outside fights (new in v1.6.1):** outside a fight the game's picture is 384 pixels wide, and
+  what its background layers hold past that is not meant to be seen: leftover tiles, or a picture that ends
+  short on one side. On every screen that is not a fight the module now covers the two 56-pixel strips with
+  black, so the 4:3 picture sits in the middle between two even bars. It does that on the text layer, which is
+  drawn over everything else: once a frame it fills the 7 columns at each side with one solid 8x8 character.
+  The game has no such character in a color that is always black, so the module makes it: it looks for a black
+  entry in the text colors (palette 11, pen 2, was black at every moment looked at; any other black entry
+  otherwise), writes the solid character into one of 12 character slots that is empty at that moment, and
+  gives the slot back, emptied, as soon as the bars go or the game draws into it or uses it. If there is no
+  black color or no free slot, that frame has no bars.
+  The screens whose background does fill the wide picture are left alone: MODE SELECT and the character
+  select. HFTF has a flag byte for them (02033A58, the same address in both revisions); JoJo's Venture has
+  none that tells its select screen from the introduction before a fight, so there the patch goes through one
+  object routine of the select screen (060B232A in 981202, 060B252A in 990128) and counts the screen as up for
+  as long as that routine runs.
 - **Menu:** SCREEN MODE is added to the game settings list before EXIT. It is read at boot, so it takes
   effect after a reset.
 - **Memory check:** when a SIMM fails the game halts on purpose; in WIDE the last results are now drawn before
