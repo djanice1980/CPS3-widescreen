@@ -143,7 +143,9 @@ and its graphics come along. "identify" and "to-darksoft" take such a folder too
 into every slot where one fits. For a bank of the pack that means its Standard program is taken as it is
 (Darksoft's changes as the pack has them), patched and written again with a table of this tool. "--makoto-fix 6"
 works the same way for the Makoto fix (above): each slot named must hold 3rd Strike 990512, and "all" takes the
-slots that do. A pack with two
+slots that do. Every slot of the new pack that holds Darksoft's own Standard SH2 file of 2nd Impact gets that
+file corrected, unless --no-standard-fix: his file still holds 348 instruction halfwords encrypted, and the
+Standard program is made anew from the bank's Custom program (the official program with his changes). A pack with two
 files of one graphics SIMM (2021-04-02) gets every game's graphics in both. The sources, the patches and the
 pack's files are all checked before the new folder is made; an error after that says the folder is unfinished.
 "pack-list" says what each bank of a pack holds, as far as the tool can tell (Darksoft's own files by checksum,
@@ -1606,8 +1608,12 @@ def cmd_to_darksoft(a):
         stored = image if image is not None else open(a.source, 'rb').read()
         if len(stored) not in (0x800000, 0x1000000):
             sys.exit(f'{a.source}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)')
-        print(f'{a.source}: taken as a plain (Standard SH2) program')
-        key, game, official = 'plain', a.game, False
+        if getattr(a, 'key0', False):       # slots: the Custom program of a 2nd Impact bank
+            print(f'{a.source}: its Custom SH2 program, read as the cartridge reads it')
+            key, game, official = None, 'sfiii2', False
+        else:
+            print(f'{a.source}: taken as a plain (Standard SH2) program')
+            key, game, official = 'plain', a.game, False
     elif is_unicd(a.source):
         stored, gfx, found = read_unicd(a.source)
         key, game, official = 'plain', a.game or found, False
@@ -1687,8 +1693,26 @@ BANK_NAMES = {
         'Street Fighter III 3rd Strike 990608 (his "Makoto Fix" bank: Capcom\'s fixed revision)',
     '5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5': 'Street Fighter III 4rd Strike',
 }
-# The game a program is, by its title text, for a program that no checksum and no patch names (2nd Impact with
-# its Standard file corrected, above all: it has no patch). Looked for in the plain program in this order, the
+# Darksoft's Standard SH2 file of 2nd Impact (in BANK_NAMES above). 2nd Impact is officially a key-0 program, so
+# his Custom file is the official program and his Standard file is that program decoded with his table: where the
+# table lacks an instruction (348 halfwords), the Standard file still holds it encrypted. slots makes the Standard
+# program anew from the bank's Custom program.
+DARKSOFT_2I = '386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036'
+# That program with every instruction decoded (the same SHA-256 rule): what slots writes, and what the official set
+# gives with Darksoft's changes.
+CORRECTED = {
+    '86c1e4b98b4d9d0fb81c91802d493d6c78df9adade0a8f090c9ce3e7dc95c762': 'Street Fighter III 2nd Impact 970930, the Standard SH2 file corrected',
+}
+
+
+def standard_fix_fits(std):
+    """Is this Standard SH2 program Darksoft's own file of 2nd Impact?"""
+    simm1 = bytearray(std[:SIMM])
+    simm1[SUM_BYTE] = 0
+    return hashlib.sha256(simm1).hexdigest() == DARKSOFT_2I
+
+
+# The game a program is, by its title text, for a program that no checksum and no patch names. Looked for in the plain program in this order, the
 # first found is the one: 3rd Strike still holds 2nd Impact's title, and HFTF holds "VENTURE".
 BANK_MARKS = [(b'3rd STRIKE', 'Street Fighter III 3rd Strike'),
               (b'STREET FIGHTER $ 2ND IMPACT', 'Street Fighter III 2nd Impact'),
@@ -1711,7 +1735,10 @@ def bank_name(std, patches):
 
 def bank_name_of(std, simm1, patches):
     simm1[SUM_BYTE] = 0
-    known = BANK_NAMES.get(hashlib.sha256(simm1).hexdigest())
+    digest = hashlib.sha256(simm1).hexdigest()
+    if digest in CORRECTED:
+        return CORRECTED[digest], False
+    known = BANK_NAMES.get(digest)
     fits = None
     for _, label, runs in patches:
         state, _ = patch_state(std, runs)
@@ -1899,6 +1926,9 @@ def cmd_slots(a):
     wide_all = a.widescreen == 'all'
     wide_slots = slot_numbers(a.widescreen, '--widescreen')
     fix_all = getattr(a, 'makoto_fix', None) == 'all'
+    std_fix_on = getattr(a, 'standard_fix', True)
+    std_fix = set()                 # slots that hold Darksoft's Standard file of 2nd Impact: corrected
+    STD_FIX_NOTE = "; its Standard SH2 program corrected (Darksoft's file leaves instructions encrypted)"
     fix_slots = slot_numbers(getattr(a, 'makoto_fix', None), '--makoto-fix')
     own = set()                     # slots that --widescreen or --makoto-fix alone name: the pack's own bank, changed
     for what, slots, every in (('--widescreen', wide_slots, wide_all), ('--makoto-fix', fix_slots, fix_all)):
@@ -1933,6 +1963,13 @@ def cmd_slots(a):
         src = plan.get(n)
         want = n in wide_slots
         if src is None:
+            if a.pack and std_fix_on:
+                std = pack_program(a.pack, n, 'Standard')
+                if standard_fix_fits(std):
+                    print(f'  slot {n}: as the pack has it ({bank_name(std, patches)[0]}){STD_FIX_NOTE}')
+                    plan[n] = n
+                    std_fix.add(n)
+                    continue
             print(f'  slot {n}: ' + ('as the pack has it' if a.pack else 'empty'))
             continue
         if isinstance(src, int):
@@ -1941,6 +1978,8 @@ def cmd_slots(a):
             state, _ = fit_state(std, patches)
             mstate = makoto_state(std)
             line = f'  slot {n}: bank {src} of the pack ({text})'
+            if std_fix_on and standard_fix_fits(std):
+                std_fix.add(n)
         else:
             text, (state, label), mstate = slot_source(src, games.get(n), revs.get(n), a.ultrabios, patches)
             line = f'  slot {n}: {src} ({text}' + (f'; the patch for {label} fits' if state == 'fits' else '') + ')'
@@ -1970,8 +2009,10 @@ def cmd_slots(a):
                          'is not that one; nothing written')
         if puts:
             line += ', with ' + ' and '.join(puts) + ' put in'
+        if n in std_fix:
+            note += STD_FIX_NOTE
         line += note
-        if n in own and n not in wide_slots | fix_slots:     # the pack's own bank, and nothing to put into it
+        if n in own and n not in wide_slots | fix_slots | std_fix:     # the pack's own bank, and nothing to put into it
             print(f'  slot {n}: as the pack has it ({text}){note}')
             del plan[n]
             continue
@@ -1985,7 +2026,7 @@ def cmd_slots(a):
     new_pack(a.pack, a.out)
     print(f'{a.out}: ' + ('the pack copied' if a.pack else 'an empty pack made'))
     try:
-        write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots)
+        write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots, std_fix)
     except SystemExit as e:
         if e.code in (None, 0):
             raise
@@ -2003,7 +2044,7 @@ def cmd_slots(a):
                      f'{a.out} (the new pack itself is complete)')
 
 
-def write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots=frozenset()):
+def write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots=frozenset(), std_fix=frozenset()):
     """The writing part of slots: each planned slot into the new pack a.out."""
     variants = [a.gfx_variant] if a.gfx_variant is not None else gfx_variants(a.out)
     common = dict(pack=a.out, sums=a.sums, simm1=a.simm1, gfx=None, write=True,
@@ -2016,8 +2057,15 @@ def write_slots(a, plan, games, revs, wide_slots, keep_gfx, fix_slots=frozenset(
                 for v in variants:
                     cmd_copy_bank(argparse.Namespace(source=a.pack, pack=a.out, bank=str(src), to_bank=n, no_gfx=False,
                                                      gfx_variant=v, to_gfx_variant=None, write=True))
-            elif n not in wide_slots | fix_slots:
+            elif n not in wide_slots | fix_slots | std_fix:
                 print(f'bank {n} is the pack\'s own already: nothing to do')
+            if n in std_fix:
+                print("Darksoft's Standard SH2 file of 2nd Impact leaves instructions encrypted: the Standard program "
+                      "is made anew from the bank's Custom program (the official program with his changes)")
+                cmd_to_darksoft(argparse.Namespace(source=f'bank {src} of the pack', key0=True,
+                                                   image=pack_program(a.pack, src, 'Custom'), bank=n, game=None, rev=None,
+                                                   no_gfx=True, ultrabios=None, gfx_variant=variants[0],
+                                                   widescreen=False, makoto_fix=False, **common))
             if n in wide_slots | fix_slots:
                 # a bank of a pack is taken as it is: Darksoft's changes are in it or not, as the pack has them
                 what = ' and '.join(w for w, on in (("Darksoft's Makoto fix", n in fix_slots),
@@ -2232,6 +2280,9 @@ def main(argv=None):
     sl.add_argument('--makoto-fix', metavar='N,N|all',
                     help="the slots to put Darksoft's fix of the Ken vs Makoto reset into (3rd Strike 990512 only); "
                          'a slot named here and not with --slot is the pack\'s own bank; "all" takes the slots it fits')
+    sl.add_argument('--standard-fix', action=argparse.BooleanOptionalAction, default=True,
+                    help="correct Darksoft's Standard SH2 file of 2nd Impact wherever the new pack holds it (his file "
+                         'leaves 348 instruction halfwords encrypted); on unless --no-standard-fix')
     sl.add_argument('--game', action='append', metavar='N=NAME',
                     help='the game of slot N, for a plain image (or a set with chips this tool does not name)')
     sl.add_argument('--rev', action='append', metavar='N=TEXT',
