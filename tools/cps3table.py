@@ -50,7 +50,8 @@ them to yourself):
 --ultrabios makes, before the table is built, the changes Darksoft makes to a game for his UltraSIMM kit, read off
 his own files: the region is read from the RAM byte his BIOS menu sets (and in 3rd Strike the no-CD flag from
 its RAM byte), the cart ID becomes CAP-33S-1, and for Red Earth 961121 the CD-drive check is taken out (without
-that its official program stops at "NO CD-ROM DRIVE" on his BIOS). So table and images are those of the program
+that its official program stops at "NO CD-ROM DRIVE" on his BIOS), and so is the call that sends a command to the
+CD drive (his Warzard fix of the 2021-04-02 pack). So table and images are those of the program
 as it sits in a bank of his pack. It is on by default in "to-darksoft".
 
 "identify" says what a set (or a plain program image) is, and writes nothing: the game, the revision when the
@@ -135,7 +136,9 @@ with --pack is only read: the new folder starts as a copy of it (or, without --p
 each "--slot N=SOURCE" then puts a game into slot N. SOURCE is "bank:K" (bank K of the pack: Standard SH2
 program, Custom SH2 program and graphics, byte for byte, as "copy-bank" does) or a set or plain image of yours
 (written as "to-darksoft" writes it, with Darksoft's changes and the sum bytes unless --no-ultrabios or
---no-sums). "--widescreen 3,4" puts the widescreen patch into those slots (a slot named there and not with
+--no-sums). A set of yours may also be a game folder of one of Darksoft's "standard SH2" UniCD images, unpacked
+(NG, WZ, JO, JB, S1, S2; the image's top folder is 2nd Impact): its program is his Standard version of the game,
+and its graphics come along. "identify" and "to-darksoft" take such a folder too. "--widescreen 3,4" puts the widescreen patch into those slots (a slot named there and not with
 --slot is the pack's own bank), and each slot named must hold a program a patch fits; "--widescreen all" puts it
 into every slot where one fits. For a bank of the pack that means its Standard program is taken as it is
 (Darksoft's changes as the pack has them), patched and written again with a table of this tool. "--makoto-fix 6"
@@ -213,6 +216,10 @@ LITERALS = {'sfiii': {0x0001FECB: REGION_RAM}, 'sfiii2': {0x0001FECB: REGION_RAM
 # UltraSIMM packs (2021-01-09 and 2021-04-02), which is 990512. His Standard and Custom images hold the same bytes
 # there: data, stored plain. (address, Capcom's halfword, his halfword)
 MAKOTO_FIX = [(0x0613D9D4, 0x2030, 0x2E30), (0x0613D9D8, 0x2031, 0x2E31), (0x0638FC62, 0x000A, 0x000B)]
+# His Warzard fix (the 2021-04-02 pack, file ..._WarzardFIX.bin; not in 2021-01-09): at 060024C0 the call (jsr @r3)
+# to the routine at 0600E864, which writes a command to the CD drive's SCSI controller at 05140000, becomes a nop.
+# An instruction: his Custom file stores the nop encrypted.
+WARZARD_FIX = [(0x060024C0, 0x430B, 0x0009)]
 # Changes of one revision, (address, official halfword, his): made only where every official halfword is there.
 REVISION = {
     # Red Earth 961121: the CD-drive routine at 06003AB4 returns at once (rts / nop), the check at 0601F50A always
@@ -221,7 +228,7 @@ REVISION = {
     'redearth': [[(0x06003AB4, 0xD030, 0x000B), (0x06003AB6, 0x6101, 0x0009), (0x06010DF4, 0x8802, 0x8808),
                   (0x06010E0C, 0x8808, 0x8802), (0x06010E14, 0x62DF, 0xE200), (0x06010E24, 0xE300, 0xE301),
                   (0x060110DE, 0xC90F, 0xE000), (0x06011120, 0x8804, 0x8877), (0x06011122, 0x8B22, 0x8B5A),
-                  (0x0601F50A, 0x2008, 0x3000)]],
+                  (0x0601F50A, 0x2008, 0x3000)], WARZARD_FIX],
     # 3rd Strike 990512: his Makoto fix (above)
     'sfiii3': [MAKOTO_FIX],
     # JoJo HFTF 990927: an asterisk in the title string. 991015 (he made no version of it): the same halfword of
@@ -258,7 +265,8 @@ def darksoft_changes(game, image):
             for a, old, new in group:
                 out[a] = (old, new)
             notes.append(("his Makoto fix (the Ken vs Makoto reset; the date reads 99.05.12): " if group is MAKOTO_FIX
-                          else f'{len(group)} halfword(s) of this revision: ')
+                          else "his Warzard fix of 2021-04-02 (a call that commands the CD drive taken out): "
+                          if group is WARZARD_FIX else f'{len(group)} halfword(s) of this revision: ')
                          + ', '.join(f'{a:08X}' for a, _, _ in group))
     for base in range(0, len(image), 0x800000):
         off = base + 0x7FFFE0
@@ -387,6 +395,7 @@ def undo_darksoft_changes(game, image, patch=None, code=None):
 DARKSOFT_SIMM1 = {
     'e42487ce75185204db20c5630ffbcbcbf4c05158198acb4993a90bf386059774': 0xFD,   # bank 0 New Generation, Standard SH2
     'be0f6733c026086842fa253fa8730a23bc4688ecbe48fb206015f195b05d19b3': 0x03,   # bank 1 Red Earth / Warzard, Standard SH2
+    '7c85c4735a81be23f3c665f28dd06d8dca835ec45e1547378f415fb1c05ffc4c': 0x03,   # the same of 2021-04-02 (his Warzard fix)
     '386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036': 0xDD,   # bank 2 2nd Impact, Standard SH2
     'cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c': 0xF6,   # bank 3 JoJo's Venture, Standard SH2
     '6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504': 0xC4,   # bank 4 JoJo HFTF, Standard SH2
@@ -395,6 +404,7 @@ DARKSOFT_SIMM1 = {
     '5e46d09d87c54a735eda93aa53da7cdf450261b9ed9bd2d886c52e530136dda5': 0x00,   # bank 7 4rd Strike, both files
     '65ef7ce2057ffe4d0e06f549c9a84d264427422d5e9f10f2afddf338c1c209a6': 0x6C,   # bank 0 New Generation, Custom SH2
     'fae7dc20950876d098afefec24093b594de9f38a8a3602ed1031f546b50f235a': 0x49,   # bank 1 Red Earth / Warzard, Custom SH2
+    '5afb8ce2f713b4b42a004ab4371ecc86de5c016619664358c2e610903bfb9a8c': 0x49,   # the same of 2021-04-02 (his Warzard fix)
     '5f7e5b201c14398365f44a8c544a083cb4cd033e91781e2ab6f7b49fa40d4b56': 0x2E,   # bank 2 2nd Impact, Custom SH2
     '7354f1c43240be34cbe500217b673e363d376e6e4da8463790768f275b29239f': 0x86,   # bank 3 JoJo's Venture, Custom SH2
     'db3f5cd22fc7f62684db4d012f3d9cd4d1a46449461c2a99781c43f665d6d519': 0xD1,   # bank 4 JoJo HFTF, Custom SH2
@@ -612,6 +622,13 @@ def widescreen(stored, key, patch, a):
 
 
 def cmd_identify(a):
+    if is_unicd(a.source):
+        stored, gfx, found = read_unicd(a.source)
+        game = a.game or found
+        print(f'{a.source}: a game folder of a UniCD image, a plain (Standard SH2) program'
+              + (f' of {GAMES[game][0]}' if game else '') + f'; {len(gfx)} graphics chips')
+        identify(game, stored, 'plain', a.ultrabios or None, a, official=False)
+        return
     if os.path.isfile(a.source) and not zipfile.is_zipfile(a.source):
         stored = open(a.source, 'rb').read()
         if len(stored) not in (SIMM, 2 * SIMM):
@@ -628,6 +645,59 @@ def cmd_identify(a):
           + ('stored for key 0 (instructions XORed, data plain)' if key is None
              else f'stored XORed whole with the key {key[0]:08X} {key[1]:08X}'))
     identify(game, stored, key, a.ultrabios or None, a)
+
+
+# ---- a game folder of one of Darksoft's UniCD images as a source -------------------------------------------------
+# A UniCD image (UniCD-CPS3_for_standard_SH2_V4*.iso and its sisters) holds one folder per game (NG, WZ, JO, JB, S1,
+# S2; 2nd Impact's files sit in the root), and in it the SIMMs' contents as the BIOS writes them: 10* and 20* are the
+# two program SIMMs (8 MB each, the bytes from 06000000 on), N0* and N1* the two halves of graphics SIMM N. Chip
+# simmN.M of a MAME set is every second byte (from byte M % 2 on) of one 4 MB half of file N<M // 4>: the first half
+# for M % 4 < 2. Held against his UltraSIMM pack of 2021-04-02, the programs of the "standard SH2" images are his
+# Standard banks (plain programs with his changes in them) and those of the "custom SH2" images his Custom banks.
+UNICD_MARKS = [(b'3rd STRIKE', 'sfiii3'), (b'STREET FIGHTER $ 2ND IMPACT', 'sfiii2'), (b'HERITAGE', 'jojoba'),
+               (b'VENTURE', 'jojo'), (b'NEW GENERATION', 'sfiii'),
+               (b'CAPCOM CO., LTD. 1996 ALL RIGHTS RESERVED.', 'redearth')]
+
+
+def unicd_files(path):
+    """{two-digit file number: path} of the 8 MB SIMM files in a UniCD game folder; {} when it is not one."""
+    if not os.path.isdir(path):
+        return {}
+    out = {}
+    for n in sorted(os.listdir(path)):
+        f = os.path.join(path, n)
+        if re.match(r'^[1-6][01][0-9A-Za-z]*$', n) and os.path.isfile(f) and os.path.getsize(f) == SIMM:
+            out.setdefault(n[:2], f)
+    return out if '10' in out else {}
+
+
+def is_unicd(path):
+    return bool(unicd_files(path))
+
+
+def read_unicd(path):
+    """(the plain program, 16 MB; {(simm 3-6, chip): bytes}; the game by its title text or None) of a UniCD game
+    folder. Stops for a folder of a "custom SH2" image: its program is in the Custom form."""
+    files = unicd_files(path)
+    simm1 = open(files['10'], 'rb').read()
+    p16 = np.frombuffer(simm1, dtype='>u2')
+    # a program has thousands of nops (0009); read through the key-0 mask a plain program shows almost none
+    if int(((p16 ^ mask_table(BASE, SIMM)) == 9).sum()) > int((p16 == 9).sum()):
+        sys.exit(f'{path}: the program is in the Custom SH2 form (a game folder of a "custom SH2" UniCD image). Take '
+                 'the same game from the "standard SH2" image: it holds the same program plain, and the Custom '
+                 'form is made from that')
+    simm2 = open(files['20'], 'rb').read() if '20' in files else b'\xff' * SIMM
+    gfx = {}
+    for n in (3, 4, 5, 6):
+        for half in (0, 1):
+            f = files.get(f'{n}{half}')
+            if f is None:
+                continue
+            d = np.fromfile(f, dtype=np.uint8)
+            for k in range(4):
+                gfx[(n, 4 * half + k)] = d[k % 2::2][(k // 2) * 0x200000:(k // 2 + 1) * 0x200000].tobytes()
+    game = next((g for mark, g in UNICD_MARKS if mark in simm1), None)
+    return simm1 + simm2, gfx, game
 
 
 def read_set(path, rev=None):
@@ -1538,6 +1608,11 @@ def cmd_to_darksoft(a):
             sys.exit(f'{a.source}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)')
         print(f'{a.source}: taken as a plain (Standard SH2) program')
         key, game, official = 'plain', a.game, False
+    elif is_unicd(a.source):
+        stored, gfx, found = read_unicd(a.source)
+        key, game, official = 'plain', a.game or found, False
+        print(f'{a.source}: a game folder of a UniCD image, a plain (Standard SH2) program'
+              + (f' of {GAMES[game][0]}' if game else '') + f'; {len(gfx)} graphics chips')
     else:
         pre, stored = read_set(a.source, a.rev)
         game = a.game or pre
@@ -1603,6 +1678,7 @@ def cmd_to_darksoft(a):
 BANK_NAMES = {
     'e42487ce75185204db20c5630ffbcbcbf4c05158198acb4993a90bf386059774': 'Street Fighter III New Generation 970204',
     'be0f6733c026086842fa253fa8730a23bc4688ecbe48fb206015f195b05d19b3': 'Red Earth / Warzard 961121',
+    '7c85c4735a81be23f3c665f28dd06d8dca835ec45e1547378f415fb1c05ffc4c': 'Red Earth / Warzard 961121 (with his Warzard fix of 2021-04-02)',
     '386ef7eea7a120cca1c0bf0900f0dcc85d5d6a2ccb67d96132d2fa2b0ae2d036': 'Street Fighter III 2nd Impact 970930',
     'cd643fd75daaf75380f8d68eee4038bd4e546cfbac6ff9cc2090597566a1b55c': "JoJo's Venture 981202",
     '6a8c87b03116e17aba7b9bdee71a21806a743a8b6ca107c506f2fcf8fd9f8504': "JoJo's Bizarre Adventure (HFTF) 990913",
@@ -1674,6 +1750,13 @@ def slot_source(src, game, rev, ultrabios, patches):
             sys.exit(f'--slot: {src}: a plain program image is 8 or 16 MB; or give a MAME set (.zip or folder)')
         stored, key, g = open(src, 'rb').read(), 'plain', game
         text = 'a plain program image' + (f' of {GAMES[game][0]}' if game else '')
+    elif is_unicd(src):
+        stored, _, found = read_unicd(src)
+        key, g = 'plain', game or found
+        std = bank_name(stored, patches)[0]
+        text = f'a game folder of a UniCD image: {std}'
+        if g == 'sfiii2':
+            return text + '; 2nd Impact has a wide screen setting of its own', ('no', None), 'no'
     else:
         try:
             with contextlib.redirect_stdout(io.StringIO()):     # its "chips:" line belongs to the write, not the plan

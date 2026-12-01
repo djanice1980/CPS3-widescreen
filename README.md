@@ -246,7 +246,8 @@ places, found by comparing the two packs bank by bank (everything else is byte-i
   0600E864 becomes a no-op. That routine writes to 05140000, which is the CPS3's SCSI controller (the WD33C93 in
   MAME's CPS3 driver), so the call sends a command to the CD-ROM drive. A board running from Darksoft SIMMs has
   no CD-ROM drive; forum reports from the time call this release's change the Warzard no-CD fix. The widescreen
-  patch does not touch that code and works with either release.
+  patch does not touch that code and works with either release. `cps3table` makes this change with Darksoft's
+  other changes when it writes an official Red Earth set into a pack.
 - **Makoto Fix (bank 6) graphics:** `SIMM 3-6` now has two SIMM 5 files instead of one:
   `SIMM5_Final_MakotoFIX.bin` (Capcom's own graphics in bank 6, where 2021-01-09 has 8,428 bytes changed) and
   `SIMM5_Final_reTHIRD.bin` (the reTHIRD mod, 121,051 bytes changed there). Both differ from 2021-01-09 only in

@@ -66,8 +66,17 @@ on in `to-darksoft` and `slots`), so a 990512 set written into a pack gets it. W
 `to-darksoft --no-ultrabios`, and in `slots` as `--makoto-fix N,N|all`. It fits 990512 only, and the tool stops
 for any other program. In the window it is the box **Put in Darksoft's Makoto fix** (**Makoto fix** per slot in
 **Build a pack**), which can be ticked only where the fix fits and is not in already. `identify` and `pack-list`
-say where it fits or is in. I have not reproduced the reset, or its absence, in MAME or on a board: the fix is
-Darksoft's, and the tool writes his bytes.
+say where it fits or is in.
+
+Tested in MAME (machine `sfiii3nr1`, a two-player match with Makoto's health set to 1, so that the first knee
+of Ken's neutral throw is the KO): on the official 990512 the game stops for good 127 frames after the KO, when
+the throw lets go. It takes an illegal-instruction exception with the program counter at 00140013 and sits in
+the loop every fatal error of the game ends in; on a board that shows as a reset. With the fix, on the same
+inputs, Makoto falls, Ken wins the round and round 2 starts. Two controls on the official program run on
+normally: a punch as the KO, and the same throw without the KO. The halfword at 0638FC62 is the row Makoto's
+"caught by Ken's knee bash" script jumps to when she is dead: Capcom's 10 is the release row itself, so the row
+that sets up her fall never runs and the game calls through an empty table entry; 11 is the row the other
+characters' scripts point at. Not tested on a board, and only with the first knee as the KO.
 
 **Newer revisions of the two JoJo games.** The pack's Standard SH2 files hold older revisions of them. There
 are widescreen patches for three newer ones as well, so you can put a newer revision into the bank instead, from
@@ -706,7 +715,9 @@ python3 tools/cps3table.py to-darksoft <set>.zip --pack "<copy of the pack>" --b
 It decrypts the set, writes the plain program into the bank of the `Standard SH2` files, makes the table and
 writes the program with its instructions XORed into the bank of the `Custom SH2` files, and puts the set's
 graphics chips into the bank of the `SIMM 3-6` files. The other seven banks are not touched. Instead of a set
-you can give a plain program image of your own (section 4), with `--gfx <set>.zip` for the graphics or
+you can give a game folder of one of Darksoft's "standard SH2" UniCD images (unpacked: `NG`, `WZ`, `JO`, `JB`,
+`S1`, `S2`, and the image's top folder for 2nd Impact; its program is his Standard version of the game and its
+graphics come along), or a plain program image of your own (section 4), with `--gfx <set>.zip` for the graphics or
 `--no-gfx` to leave the bank's graphics as they are. The hint options of section 4 apply, and `--ultrabios`
 for Red Earth. `--widescreen` puts this project's widescreen patch into the program first (section 8). To get
 Darksoft's own version of a game, or to go back to it, see section 9.
@@ -715,9 +726,9 @@ Two things are done the way Darksoft does them, unless you turn them off:
 
 - **His changes to the program** (`--no-ultrabios` turns them off). They were read off his own files: the
   region is read from the RAM byte his BIOS menu sets, and in 3rd Strike the no-CD flag from its RAM byte; the
-  cart ID becomes `CAP-33S-1`; for Red Earth 961121 the CD-drive check is taken out; two cosmetic text changes
-  of his are made in 3rd Strike 990512 and JoJo HFTF 990927 (and the same one in HFTF 991015, a revision he made
-  no version of). The command prints each change with its address.
+  cart ID becomes `CAP-33S-1`; for Red Earth 961121 the CD-drive check is taken out, and the call that commands
+  the CD drive (his Warzard fix of the 2021-04-02 pack); 3rd Strike 990512 gets his Makoto fix; a cosmetic text
+  change of his is made in JoJo HFTF 990927 (and the same one in HFTF 991015, a revision he made no version of). The command prints each change with its address.
   For New Generation and JoJo's Venture the region change is made by the same rule as in their sister games;
   there was no official set and Darksoft file of the same revision to check it against.
 - **The sum bytes** (`--no-sums` turns them off). The test menu's SIMM check compares the byte sum of each SIMM
